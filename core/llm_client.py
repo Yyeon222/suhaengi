@@ -20,7 +20,8 @@ from core.schemas import Handout
 
 CACHE_DIR = Path(".cache")
 # AI Studio에서 쓸 수 있는 모델 이름으로 바꿔도 된다. 환경 변수 LLM_MODEL 로도 지정 가능.
-DEFAULT_MODEL = "gemini-2.5-flash"
+# 2.5 계열은 예전부터 쓰던 사용자에게만 열려 있어 새 키로는 404가 나서, 무료 티어가 되는 정식 모델로 바꿨다. (2026-10-30)
+DEFAULT_MODEL = "gemini-3.8-flash"
 MAX_RETRIES = 3
 
 

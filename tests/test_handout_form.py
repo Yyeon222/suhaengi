@@ -9,6 +9,7 @@ from core.handout_form import (
     MAX_UPLOAD_BYTES,
     HandoutFormError,
     build_handout,
+    check_pdf_signature,
     check_upload_size,
     format_validation_error,
     label_for,
@@ -48,6 +49,14 @@ def make_rows():
 def test_upload_size_boundary():
     assert check_upload_size(MAX_UPLOAD_BYTES) is None  # 정확히 20MB는 허용
     assert check_upload_size(MAX_UPLOAD_BYTES + 1) is not None
+
+
+def test_pdf_signature():
+    assert check_pdf_signature(b"%PDF-1.7\n...") is None
+    # 사진(JPG)의 이름만 .pdf로 바꾼 파일 — 실제로 400 오류를 냈던 경우
+    assert "JPG" in check_pdf_signature(b"\xff\xd8\xff\xe0\x00\x10JFIF")
+    assert "PNG" in check_pdf_signature(b"\x89PNG\r\n\x1a\n")
+    assert check_pdf_signature(b"") is not None
 
 
 def test_remaining_analyses_never_negative():

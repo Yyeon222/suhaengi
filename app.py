@@ -3,6 +3,9 @@
 이 파일에는 Streamlit 호출과 배치만 둔다.
 값 검사와 변환은 core/handout_form.py의 함수가 하고, AI 호출은 core/llm_client.py가 한다.
 """
+import sys
+import traceback
+
 import pandas as pd
 import streamlit as st
 
@@ -10,6 +13,7 @@ from core.handout_form import (
     MAX_ANALYSES_PER_SESSION,
     HandoutFormError,
     build_handout,
+    check_pdf_signature,
     check_upload_size,
     label_for,
     parse_due_date,
@@ -29,6 +33,7 @@ st.session_state.setdefault("draft", None)         # 확인 대기 중인 추출
 st.session_state.setdefault("draft_id", 0)         # 새 결과가 오면 폼 칸을 새로 그리기 위한 번호
 st.session_state.setdefault("flash", None)         # 확정 직후 보여줄 안내 문구
 st.session_state.setdefault("flash_warning", None) # 확정은 됐지만 다시 볼 만한 점(배점 합 불일치 등)
+st.session_state.setdefault("flash_error", None)   # 분석 실패 문구 (rerun 뒤에 보여주기 위해 보관)
 
 st.title("📝 수행이")
 st.caption("수행평가 안내문을 읽고 준비 계획을 짜주는 코치")
@@ -47,24 +52,33 @@ remaining = remaining_analyses(st.session_state["analysis_count"])
 st.write(f"남은 분석 횟수: **{remaining} / {MAX_ANALYSES_PER_SESSION}**")
 
 uploaded = st.file_uploader("수행평가 안내문 PDF", type=["pdf"])
-size_error = check_upload_size(uploaded.size) if uploaded else None
-if size_error:
-    st.error(size_error)
+upload_error = check_upload_size(uploaded.size) if uploaded else None
+# 크기가 괜찮을 때만 내용을 확인한다. (진짜 PDF인지 = 맨 앞 바이트 검사)
+if uploaded and upload_error is None:
+    upload_error = check_pdf_signature(uploaded.getvalue())
+if upload_error:
+    st.error(upload_error)
 
-can_analyze = uploaded is not None and size_error is None and remaining > 0
+can_analyze = uploaded is not None and upload_error is None and remaining > 0
 if remaining == 0:
     st.warning("이번 세션의 분석 횟수를 모두 사용했습니다.")
 
 if st.button("분석하기", type="primary", disabled=not can_analyze):
     with st.spinner("안내문을 읽는 중입니다... (최대 1분 정도 걸릴 수 있어요)"):
+        # 오류 문구는 st.error로 바로 띄우지 않고 session_state에 담는다.
+        # 아래 st.rerun()이 화면을 처음부터 다시 그리면서, 바로 띄운 메시지는 지워지기 때문이다.
         try:
             handout = extract_handout(uploaded.getvalue())
-        except ApiKeyError:
+        except ApiKeyError as e:
             # 사용자가 아니라 앱 설정 문제이므로 그렇게 알려준다. 키 값은 절대 출력하지 않는다.
-            st.error("AI 서비스 설정(API 키)에 문제가 있습니다. 앱 관리자에게 알려주세요.")
+            st.session_state["flash_error"] = "AI 서비스 설정(API 키)에 문제가 있습니다. 앱 관리자에게 알려주세요."
+            print(f"[분석 실패] 키 설정 오류: {e}", file=sys.stderr)
         except Exception:
-            # 원본 오류 문구에는 내부 정보가 섞일 수 있어 그대로 보여주지 않는다.
-            st.error("AI 분석에 실패했습니다. 잠시 후 다시 시도하거나 다른 PDF로 해보세요.")
+            # 원본 오류 문구에는 내부 정보가 섞일 수 있어 화면에는 보여주지 않는다.
+            # 대신 개발자가 원인을 찾을 수 있도록 터미널(서버 로그)에만 자세히 남긴다.
+            st.session_state["flash_error"] = "AI 분석에 실패했습니다. 잠시 후 다시 시도하거나 다른 PDF로 해보세요."
+            print("[분석 실패] AI 호출 오류:", file=sys.stderr)
+            traceback.print_exc()
         else:
             st.session_state["draft"] = handout
             st.session_state["draft_id"] += 1
@@ -72,6 +86,11 @@ if st.button("분석하기", type="primary", disabled=not can_analyze):
             # 실패해도 API 요청은 나갔을 수 있으므로 횟수에 포함한다.
             st.session_state["analysis_count"] += 1
     st.rerun()  # 남은 횟수 표시를 바로 갱신
+
+# rerun 뒤에 보여주므로 메시지가 사라지지 않는다. 한 번 보여주면 비워서 다음 실행에는 안 뜬다.
+if st.session_state["flash_error"]:
+    st.error(st.session_state["flash_error"])
+    st.session_state["flash_error"] = None
 
 # ---------------- 2. 확인·수정과 확정 ----------------
 draft = st.session_state["draft"]

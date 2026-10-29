@@ -52,6 +52,22 @@ def check_upload_size(size: int) -> Optional[str]:
     return None
 
 
+def check_pdf_signature(data: bytes) -> Optional[str]:
+    """파일이 진짜 PDF인지 맨 앞 바이트로 확인한다. 아니면 오류 문구를 돌려준다.
+
+    확장자(.pdf)는 이름일 뿐이라, 사진(JPG)의 이름만 바꾼 파일도 업로드된다.
+    그런 파일을 PDF라고 AI에 보내면 400 오류가 나고 무료 호출 횟수만 줄어든다.
+    PDF 파일은 항상 '%PDF-'로 시작하므로 AI 호출 전에 이것으로 걸러낸다.
+    """
+    if data.startswith(b"%PDF-"):
+        return None
+    if data.startswith(b"\xff\xd8\xff"):
+        return "이 파일은 PDF가 아니라 사진(JPG)입니다. 이름만 .pdf로 바뀐 것 같아요. 원본 PDF를 올리거나, 사진을 PDF로 변환해서 올려주세요."
+    if data.startswith(b"\x89PNG"):
+        return "이 파일은 PDF가 아니라 사진(PNG)입니다. 원본 PDF를 올리거나, 사진을 PDF로 변환해서 올려주세요."
+    return "올바른 PDF 파일이 아닙니다. 파일이 손상되지 않았는지 확인해 주세요."
+
+
 def remaining_analyses(used: int) -> int:
     """남은 분석 횟수. 음수가 되지 않게 0에서 멈춘다."""
     return max(0, MAX_ANALYSES_PER_SESSION - used)
