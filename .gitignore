@@ -1,0 +1,16 @@
+# API 키와 비밀 설정: 절대 올리지 않는다
+.streamlit/secrets.toml
+.env
+
+# AI 결과 캐시와 사용량 기록
+.cache/
+
+# 안내문 원본 PDF는 개인정보가 있을 수 있으므로 올리지 않는다
+data/samples/*
+!data/samples/.gitkeep
+
+# 파이썬
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
