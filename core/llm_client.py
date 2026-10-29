@@ -24,6 +24,15 @@ DEFAULT_MODEL = "gemini-2.5-flash"
 MAX_RETRIES = 3
 
 
+class ApiKeyError(RuntimeError):
+    """API 키가 설정되지 않았을 때 던진다.
+
+    화면에서 '키 설정 문제'(개발자가 고칠 것)와 '호출 실패'(잠시 후 재시도)를
+    오류 문구 비교 없이 예외 종류로 구분하기 위해 따로 만들었다.
+    RuntimeError를 상속하므로 기존처럼 RuntimeError로 잡는 코드도 그대로 동작한다.
+    """
+
+
 def build_prompt() -> str:
     """추출 지시문. 연도가 없는 날짜를 해석할 수 있도록 올해 연도를 넣는다."""
     year = datetime.date.today().year
@@ -55,7 +64,7 @@ def _get_api_key() -> str:
 
         return st.secrets["GEMINI_API_KEY"]
     except Exception:
-        raise RuntimeError("GEMINI_API_KEY가 설정되지 않았습니다. .streamlit/secrets.toml 또는 환경 변수를 확인하세요.")
+        raise ApiKeyError("GEMINI_API_KEY가 설정되지 않았습니다. .streamlit/secrets.toml 또는 환경 변수를 확인하세요.")
 
 
 def _log_usage(model: str, response) -> None:

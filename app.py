@@ -1,0 +1,161 @@
+"""수행이 화면: PDF 업로드 → 추출 → 확인·수정 → 확정.
+
+이 파일에는 Streamlit 호출과 배치만 둔다.
+값 검사와 변환은 core/handout_form.py의 함수가 하고, AI 호출은 core/llm_client.py가 한다.
+"""
+import pandas as pd
+import streamlit as st
+
+from core.handout_form import (
+    MAX_ANALYSES_PER_SESSION,
+    HandoutFormError,
+    build_handout,
+    check_upload_size,
+    label_for,
+    parse_due_date,
+    remaining_analyses,
+    rubric_points_warning,
+    rubric_to_rows,
+)
+from core.llm_client import ApiKeyError, extract_handout
+
+st.set_page_config(page_title="수행이", page_icon="📝")
+
+# Streamlit은 버튼을 누를 때마다 파일 전체를 위에서부터 다시 실행한다.
+# 그래서 실행 사이에 유지해야 하는 값은 session_state에 둔다. (브라우저 탭이 닫히면 사라짐 = 서버에 영구 저장 안 함)
+st.session_state.setdefault("handouts", [])        # 확정된 수행평가 목록
+st.session_state.setdefault("analysis_count", 0)   # 이번 세션에서 분석한 횟수
+st.session_state.setdefault("draft", None)         # 확인 대기 중인 추출 결과(Handout)
+st.session_state.setdefault("draft_id", 0)         # 새 결과가 오면 폼 칸을 새로 그리기 위한 번호
+st.session_state.setdefault("flash", None)         # 확정 직후 보여줄 안내 문구
+st.session_state.setdefault("flash_warning", None) # 확정은 됐지만 다시 볼 만한 점(배점 합 불일치 등)
+
+st.title("📝 수행이")
+st.caption("수행평가 안내문을 읽고 준비 계획을 짜주는 코치")
+st.info("이름·학번 등 개인정보는 지우고 올려주세요. 무료 AI 서비스를 사용하므로 입력 내용이 서비스 개선에 쓰일 수 있습니다.")
+
+if st.session_state["flash"]:
+    st.success(st.session_state["flash"])
+    st.session_state["flash"] = None
+if st.session_state["flash_warning"]:
+    st.warning(st.session_state["flash_warning"])
+    st.session_state["flash_warning"] = None
+
+# ---------------- 1. 업로드와 분석 ----------------
+st.header("1. 안내문 올리기")
+remaining = remaining_analyses(st.session_state["analysis_count"])
+st.write(f"남은 분석 횟수: **{remaining} / {MAX_ANALYSES_PER_SESSION}**")
+
+uploaded = st.file_uploader("수행평가 안내문 PDF", type=["pdf"])
+size_error = check_upload_size(uploaded.size) if uploaded else None
+if size_error:
+    st.error(size_error)
+
+can_analyze = uploaded is not None and size_error is None and remaining > 0
+if remaining == 0:
+    st.warning("이번 세션의 분석 횟수를 모두 사용했습니다.")
+
+if st.button("분석하기", type="primary", disabled=not can_analyze):
+    with st.spinner("안내문을 읽는 중입니다... (최대 1분 정도 걸릴 수 있어요)"):
+        try:
+            handout = extract_handout(uploaded.getvalue())
+        except ApiKeyError:
+            # 사용자가 아니라 앱 설정 문제이므로 그렇게 알려준다. 키 값은 절대 출력하지 않는다.
+            st.error("AI 서비스 설정(API 키)에 문제가 있습니다. 앱 관리자에게 알려주세요.")
+        except Exception:
+            # 원본 오류 문구에는 내부 정보가 섞일 수 있어 그대로 보여주지 않는다.
+            st.error("AI 분석에 실패했습니다. 잠시 후 다시 시도하거나 다른 PDF로 해보세요.")
+        else:
+            st.session_state["draft"] = handout
+            st.session_state["draft_id"] += 1
+        finally:
+            # 실패해도 API 요청은 나갔을 수 있으므로 횟수에 포함한다.
+            st.session_state["analysis_count"] += 1
+    st.rerun()  # 남은 횟수 표시를 바로 갱신
+
+# ---------------- 2. 확인·수정과 확정 ----------------
+draft = st.session_state["draft"]
+if draft is not None:
+    st.header("2. 추출 결과 확인하기")
+    st.write("AI는 틀릴 수 있습니다. 원문과 비교해서 고친 뒤 **확정**을 눌러주세요.")
+    if draft.uncertain_fields:
+        st.warning("⚠️ 표시된 항목은 AI가 확신하지 못한 값입니다. 꼭 확인해 주세요.")
+
+    uncertain = draft.uncertain_fields
+    k = st.session_state["draft_id"]  # 위젯 key에 붙여, 새 결과가 오면 이전 입력값이 남지 않게 함
+
+    # st.form: 칸을 고칠 때마다 화면이 다시 실행되지 않고, 확정을 누를 때 한 번에 값이 넘어온다.
+    with st.form(f"confirm_form_{k}"):
+        col1, col2 = st.columns(2)
+        subject = col1.text_input(label_for("subject", uncertain), value=draft.subject, key=f"subject_{k}")
+        title = col2.text_input(label_for("title", uncertain), value=draft.title, key=f"title_{k}")
+
+        due_date = st.date_input(
+            label_for("due_date", uncertain),
+            value=parse_due_date(draft.due_date),
+            format="YYYY-MM-DD",
+            key=f"due_{k}",
+        )
+        st.caption(f"근거 문구: {draft.due_date_evidence or '(안내문에서 찾지 못함)'}")
+
+        col3, col4, col5 = st.columns(3)
+        # min/max를 걸지 않는다: AI가 범위 밖 값을 주면 Streamlit이 화면 자체를 오류로 멈추기 때문.
+        # 범위 검사는 확정할 때 build_handout이 하고, 사용자에게 고칠 곳을 알려준다.
+        total_points = col3.number_input(
+            label_for("total_points", uncertain), value=draft.total_points, key=f"total_{k}"
+        )
+        weight_percent = col4.number_input(
+            label_for("weight_percent", uncertain), value=draft.weight_percent, key=f"weight_{k}"
+        )
+        submission_format = col5.text_input(
+            label_for("submission_format", uncertain), value=draft.submission_format or "", key=f"format_{k}"
+        )
+
+        st.markdown(f"**{label_for('rubric', uncertain)}** (행 추가·삭제 가능)")
+        rubric_df = pd.DataFrame(rubric_to_rows(draft), columns=["criterion", "points", "description"])
+        edited_rubric = st.data_editor(
+            rubric_df,
+            num_rows="dynamic",
+            column_config={
+                "criterion": st.column_config.TextColumn("평가 요소"),
+                "points": st.column_config.NumberColumn("배점", min_value=0),
+                "description": st.column_config.TextColumn("높은 점수 조건", width="large"),
+            },
+            key=f"rubric_{k}",
+        )
+
+        notes = st.text_area(
+            label_for("notes", uncertain) + " (한 줄에 하나)", value="\n".join(draft.notes), key=f"notes_{k}"
+        )
+
+        submitted = st.form_submit_button("확정", type="primary")
+
+    if submitted:
+        fields = {
+            "subject": subject,
+            "title": title,
+            "due_date": due_date,
+            "due_date_evidence": draft.due_date_evidence,
+            "total_points": total_points,
+            "weight_percent": weight_percent,
+            "submission_format": submission_format,
+            "notes": notes,
+        }
+        try:
+            confirmed = build_handout(fields, edited_rubric.to_dict("records"))
+        except HandoutFormError as e:
+            st.error("확정할 수 없습니다. 아래 항목을 고쳐주세요.")
+            for message in e.messages:
+                st.write(f"- {message}")
+        else:
+            st.session_state["handouts"].append(confirmed)
+            st.session_state["draft"] = None
+            st.session_state["flash"] = f"'{confirmed.title}'을(를) 확정했습니다."
+            st.session_state["flash_warning"] = rubric_points_warning(confirmed)
+            st.rerun()
+
+# ---------------- 3. 확정된 목록 ----------------
+if st.session_state["handouts"]:
+    st.header("확정된 수행평가")
+    for h in st.session_state["handouts"]:
+        st.write(f"- **{h.subject}** · {h.title} · 마감 {h.due_date} · 채점 항목 {len(h.rubric)}개")
