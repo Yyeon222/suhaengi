@@ -88,9 +88,24 @@ def test_not_found_fails_after_one_call(fake_client):
 
 def test_server_busy_is_tried_max_times(fake_client):
     fake_client["error"] = FakeApiError(503)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(llm_client.ServerBusyError):
         llm_client.extract_handout(b"%PDF-fake")
     assert fake_client["calls"] == llm_client.MAX_RETRIES
+
+
+def test_timeout_is_reported_as_server_busy_after_one_call(fake_client):
+    fake_client["error"] = httpx.ReadTimeout("느림")
+    with pytest.raises(llm_client.ServerBusyError):
+        llm_client.extract_handout(b"%PDF-fake")
+    assert fake_client["calls"] == 1
+
+
+def test_request_error_is_not_server_busy(fake_client):
+    # 400은 우리 요청 문제라서 '잠시 후 다시'라고 안내하면 안 된다.
+    fake_client["error"] = FakeApiError(400)
+    with pytest.raises(RuntimeError) as info:
+        llm_client.extract_handout(b"%PDF-fake")
+    assert not isinstance(info.value, llm_client.ServerBusyError)
 
 
 def make_confirmed_handout(due_date: str = "2026-11-20") -> Handout:

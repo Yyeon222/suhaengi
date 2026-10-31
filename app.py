@@ -21,7 +21,7 @@ from core.handout_form import (
     rubric_points_warning,
     rubric_to_rows,
 )
-from core.llm_client import ApiKeyError, decompose_handout, extract_handout
+from core.llm_client import ApiKeyError, ServerBusyError, decompose_handout, extract_handout
 from core.tasks import TaskFormError, build_tasks, task_warnings, tasks_to_rows, total_minutes
 
 st.set_page_config(page_title="수행이", page_icon="📝")
@@ -38,6 +38,40 @@ st.session_state.setdefault("flash_error", None)   # 분석 실패 문구 (rerun
 st.session_state.setdefault("task_drafts", {})     # 수행평가 번호 → 확인 대기 중인 준비 작업 목록
 st.session_state.setdefault("task_lists", {})      # 수행평가 번호 → 확정된 준비 작업 목록
 st.session_state.setdefault("task_draft_id", 0)    # 새 작업 결과가 오면 표를 새로 그리기 위한 번호
+
+
+def run_ai_call(call, failure_message: str, log_label: str):
+    """AI 호출 하나를 실행하고, 실패하면 화면 문구와 사용 횟수를 정리한다. 성공하면 결과를, 실패하면 None을 돌려준다.
+
+    분석과 분해가 같은 오류 처리를 쓰도록 한곳에 모았다.
+    오류 문구는 st.error로 바로 띄우지 않고 session_state에 담는다.
+    호출 뒤 st.rerun()이 화면을 처음부터 다시 그리면서, 바로 띄운 메시지는 지워지기 때문이다.
+    """
+    counts_as_used = True  # 실패해도 API 요청은 나갔을 수 있으므로 기본은 횟수에 포함한다.
+    try:
+        return call()
+    except ApiKeyError as e:
+        # 사용자가 아니라 앱 설정 문제이므로 그렇게 알려준다. 키 값은 절대 출력하지 않는다.
+        st.session_state["flash_error"] = "AI 서비스 설정(API 키)에 문제가 있습니다. 앱 관리자에게 알려주세요."
+        print(f"[{log_label}] 키 설정 오류: {e}", file=sys.stderr)
+    except ServerBusyError as e:
+        # 서버 사정으로 결과를 못 받았는데 횟수까지 잃으면 사용자는 아무것도 못 하게 된다. 그래서 빼 준다.
+        counts_as_used = False
+        st.session_state["flash_error"] = (
+            "AI 서버가 지금 붐비거나 응답이 늦습니다. 몇 분 뒤에 다시 시도해 주세요. (이번 시도는 횟수에서 빼지 않았어요)"
+        )
+        print(f"[{log_label}] 서버 혼잡: {e}", file=sys.stderr)
+    except Exception:
+        # 원본 오류 문구에는 내부 정보가 섞일 수 있어 화면에는 보여주지 않는다.
+        # 대신 개발자가 원인을 찾을 수 있도록 터미널(서버 로그)에만 자세히 남긴다.
+        st.session_state["flash_error"] = failure_message
+        print(f"[{log_label}] AI 호출 오류:", file=sys.stderr)
+        traceback.print_exc()
+    finally:
+        if counts_as_used:
+            st.session_state["analysis_count"] += 1
+    return None
+
 
 st.title("📝 수행이")
 st.caption("수행평가 안내문을 읽고 준비 계획을 짜주는 코치")
@@ -69,26 +103,14 @@ if remaining == 0:
 
 if st.button("분석하기", type="primary", disabled=not can_analyze):
     with st.spinner("안내문을 읽는 중입니다... (최대 1분 정도 걸릴 수 있어요)"):
-        # 오류 문구는 st.error로 바로 띄우지 않고 session_state에 담는다.
-        # 아래 st.rerun()이 화면을 처음부터 다시 그리면서, 바로 띄운 메시지는 지워지기 때문이다.
-        try:
-            handout = extract_handout(uploaded.getvalue())
-        except ApiKeyError as e:
-            # 사용자가 아니라 앱 설정 문제이므로 그렇게 알려준다. 키 값은 절대 출력하지 않는다.
-            st.session_state["flash_error"] = "AI 서비스 설정(API 키)에 문제가 있습니다. 앱 관리자에게 알려주세요."
-            print(f"[분석 실패] 키 설정 오류: {e}", file=sys.stderr)
-        except Exception:
-            # 원본 오류 문구에는 내부 정보가 섞일 수 있어 화면에는 보여주지 않는다.
-            # 대신 개발자가 원인을 찾을 수 있도록 터미널(서버 로그)에만 자세히 남긴다.
-            st.session_state["flash_error"] = "AI 분석에 실패했습니다. 잠시 후 다시 시도하거나 다른 PDF로 해보세요."
-            print("[분석 실패] AI 호출 오류:", file=sys.stderr)
-            traceback.print_exc()
-        else:
-            st.session_state["draft"] = handout
-            st.session_state["draft_id"] += 1
-        finally:
-            # 실패해도 API 요청은 나갔을 수 있으므로 횟수에 포함한다.
-            st.session_state["analysis_count"] += 1
+        handout = run_ai_call(
+            lambda: extract_handout(uploaded.getvalue()),
+            "AI 분석에 실패했습니다. 잠시 후 다시 시도하거나 다른 PDF로 해보세요.",
+            "분석 실패",
+        )
+    if handout is not None:
+        st.session_state["draft"] = handout
+        st.session_state["draft_id"] += 1
     st.rerun()  # 남은 횟수 표시를 바로 갱신
 
 # rerun 뒤에 보여주므로 메시지가 사라지지 않는다. 한 번 보여주면 비워서 다음 실행에는 안 뜬다.
@@ -245,18 +267,12 @@ if st.session_state["handouts"]:
                 # 분해도 AI를 한 번 부르므로, 무료 한도를 지키기 위해 분석 횟수를 함께 쓴다.
                 elif st.button("준비 작업 만들기", key=f"decompose_{i}", disabled=remaining == 0):
                     with st.spinner("채점 기준을 작업으로 나누는 중입니다..."):
-                        try:
-                            task_list = decompose_handout(h)
-                        except ApiKeyError as e:
-                            st.session_state["flash_error"] = "AI 서비스 설정(API 키)에 문제가 있습니다. 앱 관리자에게 알려주세요."
-                            print(f"[분해 실패] 키 설정 오류: {e}", file=sys.stderr)
-                        except Exception:
-                            st.session_state["flash_error"] = "준비 작업을 만들지 못했습니다. 잠시 후 다시 시도해 주세요."
-                            print("[분해 실패] AI 호출 오류:", file=sys.stderr)
-                            traceback.print_exc()
-                        else:
-                            st.session_state["task_drafts"][i] = task_list.tasks
-                            st.session_state["task_draft_id"] += 1
-                        finally:
-                            st.session_state["analysis_count"] += 1
+                        task_list = run_ai_call(
+                            lambda: decompose_handout(h),
+                            "준비 작업을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.",
+                            "분해 실패",
+                        )
+                    if task_list is not None:
+                        st.session_state["task_drafts"][i] = task_list.tasks
+                        st.session_state["task_draft_id"] += 1
                     st.rerun()

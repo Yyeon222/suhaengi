@@ -42,6 +42,14 @@ class ApiKeyError(RuntimeError):
     """
 
 
+class ServerBusyError(RuntimeError):
+    """서버 혼잡·한도 초과·응답 시간 초과처럼, 우리 요청이 아니라 서버 사정으로 실패했을 때 던진다.
+
+    화면에서 '잠시 후 다시'라고 정확히 안내하고, 결과 없이 횟수만 잃지 않도록 따로 구분한다.
+    (2026-10-31 서버 혼잡 503으로 결과 없이 분석 횟수 5회를 모두 써 버린 일이 계기)
+    """
+
+
 def build_prompt() -> str:
     """추출 지시문. 연도가 없는 날짜를 해석할 수 있도록 올해 연도를 넣는다."""
     year = datetime.date.today().year
@@ -120,6 +128,12 @@ def _log_usage(model: str, response) -> None:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def _is_timeout(error: Exception) -> bool:
+    import httpx
+
+    return isinstance(error, httpx.TimeoutException)
+
+
 def _is_retryable(error: Exception) -> bool:
     """이 오류가 다시 시도할 가치가 있는지 판단한다.
 
@@ -130,7 +144,7 @@ def _is_retryable(error: Exception) -> bool:
     from pydantic import ValidationError
 
     # 60초를 이미 기다린 뒤라 또 기다리게 하면 최대 3분이 된다. 바로 알리고 사용자가 나중에 다시 누르게 한다.
-    if isinstance(error, httpx.TimeoutException):
+    if _is_timeout(error):
         return False
     status = getattr(error, "code", None)
     if isinstance(status, int):
@@ -183,12 +197,16 @@ def _call_model(
             return result
         except Exception as e:
             last_error = e
+            if _is_timeout(e):
+                raise ServerBusyError(f"AI 서버가 {REQUEST_TIMEOUT_MS // 1000}초 안에 응답하지 않았습니다.") from e
             if not _is_retryable(e):
                 # from e: 원래 오류(상태 코드 등)를 traceback에 남겨 터미널에서 원인을 볼 수 있게 한다.
                 raise RuntimeError(f"AI 호출 실패(재시도해도 같은 오류): {e}") from e
             if attempt < MAX_RETRIES - 1:
                 time.sleep(2 ** (attempt + 1))  # 2초, 4초 간격으로 재시도
 
+    if getattr(last_error, "code", None) in RETRYABLE_STATUS_CODES:
+        raise ServerBusyError(f"AI 서버가 바빠 {MAX_RETRIES}번 모두 실패했습니다: {last_error}") from last_error
     raise RuntimeError(f"AI 호출에 {MAX_RETRIES}번 실패했습니다: {last_error}") from last_error
 
 
