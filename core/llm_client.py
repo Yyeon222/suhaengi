@@ -5,7 +5,8 @@
 
 무료 한도를 아끼기 위해 세 가지를 한다.
 1. 같은 PDF + 같은 프롬프트면 .cache/ 의 저장된 결과를 재사용한다.
-2. 실패하면 간격을 늘려가며 재시도한다. (한도 오류 대비)
+2. 한도 초과·서버 혼잡처럼 기다리면 풀리는 오류만 간격을 늘려가며 재시도한다.
+   요청 자체가 잘못된 오류(400, 404 등)는 다시 보내도 같으므로 바로 실패시킨다.
 3. 호출마다 토큰 사용량을 .cache/usage.jsonl 에 기록한다. (비용·한도 측정용)
 """
 import datetime
@@ -23,6 +24,11 @@ CACHE_DIR = Path(".cache")
 # 2.5 계열은 예전부터 쓰던 사용자에게만 열려 있어 새 키로는 404가 나서, 무료 티어가 되는 정식 모델로 바꿨다. (2026-10-30)
 DEFAULT_MODEL = "gemini-3.8-flash"
 MAX_RETRIES = 3
+# 서버가 응답하지 않으면 끝없이 기다리던 문제(2026-10-31, 2분 넘게 멈춤)를 막는다. 단위는 밀리초(SDK 규칙).
+REQUEST_TIMEOUT_MS = 60_000
+# 기다리면 풀릴 수 있는 HTTP 상태 코드. 429=한도 초과, 500/503/504=서버 쪽 일시 문제.
+# 400(잘못된 요청), 401/403(키·권한), 404(모델 없음)는 다시 보내도 결과가 같아 넣지 않는다.
+RETRYABLE_STATUS_CODES = {429, 500, 503, 504}
 
 
 class ApiKeyError(RuntimeError):
@@ -84,6 +90,25 @@ def _log_usage(model: str, response) -> None:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def _is_retryable(error: Exception) -> bool:
+    """이 오류가 다시 시도할 가치가 있는지 판단한다.
+
+    SDK 오류 클래스(isinstance) 대신 code 속성을 보는 이유:
+    테스트가 AI SDK를 import하지 않아도 되고, 나중에 모델을 바꿔도 상태 코드라는 개념은 같기 때문이다.
+    """
+    import httpx
+    from pydantic import ValidationError
+
+    # 60초를 이미 기다린 뒤라 또 기다리게 하면 최대 3분이 된다. 바로 알리고 사용자가 나중에 다시 누르게 한다.
+    if isinstance(error, httpx.TimeoutException):
+        return False
+    status = getattr(error, "code", None)
+    if isinstance(status, int):
+        return status in RETRYABLE_STATUS_CODES
+    # 응답이 스키마에 안 맞는 경우나 연결이 잠깐 끊긴 경우는 다시 하면 될 수 있다.
+    return isinstance(error, (ValidationError, httpx.TransportError))
+
+
 def extract_handout(pdf_bytes: bytes, model: Optional[str] = None) -> Handout:
     """수행평가 안내문 PDF를 받아 Handout으로 돌려준다."""
     model = model or os.environ.get("LLM_MODEL", DEFAULT_MODEL)
@@ -96,11 +121,16 @@ def extract_handout(pdf_bytes: bytes, model: Optional[str] = None) -> Handout:
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=_get_api_key())
+    client = genai.Client(
+        api_key=_get_api_key(),
+        http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS),
+    )
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
         response_schema=Handout,
         temperature=0,  # 같은 입력에는 같은 결과가 나오도록
+        # 우리는 AI에게 함수를 넘기지 않으므로 자동 함수 호출(AFC)이 필요 없다. 켜 두면 경고만 찍힌다.
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
     contents = [
         types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
@@ -116,9 +146,12 @@ def extract_handout(pdf_bytes: bytes, model: Optional[str] = None) -> Handout:
             CACHE_DIR.mkdir(exist_ok=True)
             cache_file.write_text(handout.model_dump_json(), encoding="utf-8")
             return handout
-        except Exception as e:  # 한도 오류, 네트워크 오류, 형식 오류 모두 재시도 대상
+        except Exception as e:
             last_error = e
+            if not _is_retryable(e):
+                # from e: 원래 오류(상태 코드 등)를 traceback에 남겨 터미널에서 원인을 볼 수 있게 한다.
+                raise RuntimeError(f"AI 호출 실패(재시도해도 같은 오류): {e}") from e
             if attempt < MAX_RETRIES - 1:
                 time.sleep(2 ** (attempt + 1))  # 2초, 4초 간격으로 재시도
 
-    raise RuntimeError(f"AI 호출에 {MAX_RETRIES}번 실패했습니다: {last_error}")
+    raise RuntimeError(f"AI 호출에 {MAX_RETRIES}번 실패했습니다: {last_error}") from last_error
