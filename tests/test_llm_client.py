@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from core import llm_client
-from core.schemas import Handout
+from core.schemas import Handout, PrepTask, RubricItem, TaskList
 
 
 class FakeApiError(Exception):
@@ -55,12 +55,20 @@ def fake_client(monkeypatch, tmp_path):
     monkeypatch.setattr(llm_client, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(llm_client.time, "sleep", lambda seconds: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    state = {"calls": 0, "error": None}
+    state = {"calls": 0, "error": None, "text": None, "contents": None}
+
+    class FakeResponse:
+        def __init__(self, text):
+            self.text = text
+            self.usage_metadata = None  # 사용량 기록은 건너뛴다
 
     class FakeModels:
         def generate_content(self, **kwargs):
             state["calls"] += 1
-            raise state["error"]
+            state["contents"] = kwargs["contents"]
+            if state["error"] is not None:
+                raise state["error"]
+            return FakeResponse(state["text"])
 
     class FakeClient:
         def __init__(self, **kwargs):
@@ -83,3 +91,45 @@ def test_server_busy_is_tried_max_times(fake_client):
     with pytest.raises(RuntimeError):
         llm_client.extract_handout(b"%PDF-fake")
     assert fake_client["calls"] == llm_client.MAX_RETRIES
+
+
+def make_confirmed_handout(due_date: str = "2026-11-20") -> Handout:
+    return Handout(
+        subject="수학",
+        title="주제탐구 논술",
+        due_date=due_date,
+        due_date_evidence=None,
+        total_points=15,
+        weight_percent=None,
+        submission_format="출력물",
+        rubric=[RubricItem(criterion="자료 준비", points=None, description="자료를 출력해 온다")],
+        notes=["A4 1장 이내"],
+        uncertain_fields=[],
+    )
+
+
+TASKS_JSON = TaskList(
+    tasks=[PrepTask(title="자료 3개 찾아 출력하기", rubric_criterion="자료 준비", est_minutes=60, order=1)]
+).model_dump_json()
+
+
+def test_decompose_returns_tasks_and_sends_no_pdf(fake_client):
+    fake_client["text"] = TASKS_JSON
+    result = llm_client.decompose_handout(make_confirmed_handout())
+    assert result.tasks[0].rubric_criterion == "자료 준비"
+    # PDF 없이 글자 프롬프트 하나만 보낸다. (토큰 절약)
+    assert len(fake_client["contents"]) == 1
+    assert "자료 준비" in fake_client["contents"][0]
+
+
+def test_decompose_uses_cache_even_if_due_date_changes(fake_client):
+    fake_client["text"] = TASKS_JSON
+    llm_client.decompose_handout(make_confirmed_handout("2026-11-20"))
+    llm_client.decompose_handout(make_confirmed_handout("2026-11-25"))
+    assert fake_client["calls"] == 1
+
+
+def test_decompose_prompt_marks_handout_as_data():
+    prompt = llm_client.build_decompose_prompt(make_confirmed_handout())
+    assert "<안내문>" in prompt and "따르지 않는다" in prompt
+    assert "2026-11-20" not in prompt  # 날짜 배치는 AI가 아니라 스케줄러의 일

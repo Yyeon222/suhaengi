@@ -1,7 +1,7 @@
-"""수행이 화면: PDF 업로드 → 추출 → 확인·수정 → 확정.
+"""수행이 화면: PDF 업로드 → 추출 → 확인·수정 → 확정 → 준비 작업 분해.
 
 이 파일에는 Streamlit 호출과 배치만 둔다.
-값 검사와 변환은 core/handout_form.py의 함수가 하고, AI 호출은 core/llm_client.py가 한다.
+값 검사와 변환은 core/handout_form.py, core/tasks.py의 함수가 하고, AI 호출은 core/llm_client.py가 한다.
 """
 import sys
 import traceback
@@ -21,7 +21,8 @@ from core.handout_form import (
     rubric_points_warning,
     rubric_to_rows,
 )
-from core.llm_client import ApiKeyError, extract_handout
+from core.llm_client import ApiKeyError, decompose_handout, extract_handout
+from core.tasks import TaskFormError, build_tasks, task_warnings, tasks_to_rows, total_minutes
 
 st.set_page_config(page_title="수행이", page_icon="📝")
 
@@ -34,6 +35,9 @@ st.session_state.setdefault("draft_id", 0)         # 새 결과가 오면 폼 �
 st.session_state.setdefault("flash", None)         # 확정 직후 보여줄 안내 문구
 st.session_state.setdefault("flash_warning", None) # 확정은 됐지만 다시 볼 만한 점(배점 합 불일치 등)
 st.session_state.setdefault("flash_error", None)   # 분석 실패 문구 (rerun 뒤에 보여주기 위해 보관)
+st.session_state.setdefault("task_drafts", {})     # 수행평가 번호 → 확인 대기 중인 준비 작업 목록
+st.session_state.setdefault("task_lists", {})      # 수행평가 번호 → 확정된 준비 작업 목록
+st.session_state.setdefault("task_draft_id", 0)    # 새 작업 결과가 오면 표를 새로 그리기 위한 번호
 
 st.title("📝 수행이")
 st.caption("수행평가 안내문을 읽고 준비 계획을 짜주는 코치")
@@ -173,8 +177,86 @@ if draft is not None:
             st.session_state["flash_warning"] = rubric_points_warning(confirmed)
             st.rerun()
 
-# ---------------- 3. 확정된 목록 ----------------
+# ---------------- 3. 확정된 목록과 준비 작업 ----------------
 if st.session_state["handouts"]:
-    st.header("확정된 수행평가")
-    for h in st.session_state["handouts"]:
-        st.write(f"- **{h.subject}** · {h.title} · 마감 {h.due_date} · 채점 항목 {len(h.rubric)}개")
+    st.header("3. 준비 작업 만들기")
+    st.write("채점 기준마다 해야 할 일을 AI가 나눠 줍니다. 시간과 내용을 고친 뒤 **작업 확정**을 눌러주세요.")
+
+    # 확정 목록은 추가만 되고 지워지지 않으므로, 목록 안의 위치(i)를 수행평가 번호로 쓴다.
+    for i, h in enumerate(st.session_state["handouts"]):
+        with st.container(border=True):
+            st.markdown(f"**{h.subject}** · {h.title} · 마감 {h.due_date} · 채점 항목 {len(h.rubric)}개")
+
+            confirmed_tasks = st.session_state["task_lists"].get(i)
+            draft_tasks = st.session_state["task_drafts"].get(i)
+
+            if confirmed_tasks is not None:
+                st.dataframe(
+                    pd.DataFrame(tasks_to_rows(confirmed_tasks)),
+                    column_config={
+                        "title": "할 일",
+                        "rubric_criterion": "채점 기준",
+                        "est_minutes": st.column_config.NumberColumn("예상 시간(분)"),
+                    },
+                    hide_index=True,
+                )
+                st.caption(f"작업 {len(confirmed_tasks)}개 · 총 {total_minutes(confirmed_tasks)}분")
+
+            elif draft_tasks is not None:
+                for warning in task_warnings(h, draft_tasks):
+                    st.warning(warning)
+                k = st.session_state["task_draft_id"]
+                # 표 고치기와 확정 버튼을 form으로 묶어, 칸을 고칠 때마다 화면이 다시 실행되지 않게 한다.
+                with st.form(f"tasks_form_{i}_{k}"):
+                    edited_tasks = st.data_editor(
+                        pd.DataFrame(tasks_to_rows(draft_tasks), columns=["title", "rubric_criterion", "est_minutes"]),
+                        num_rows="dynamic",
+                        column_config={
+                            "title": st.column_config.TextColumn("할 일", width="large"),
+                            # 목록에서 고르게 해서 없는 채점 기준에 연결되는 실수를 줄인다.
+                            "rubric_criterion": st.column_config.SelectboxColumn(
+                                "채점 기준", options=[item.criterion for item in h.rubric]
+                            ),
+                            # 범위(min/max)는 걸지 않는다: 확인·수정 폼과 같은 이유로, 검사는 build_tasks가 한다.
+                            "est_minutes": st.column_config.NumberColumn("예상 시간(분)", step=1),
+                        },
+                        hide_index=True,
+                        key=f"tasks_editor_{i}_{k}",
+                    )
+                    tasks_submitted = st.form_submit_button("작업 확정", type="primary")
+                if tasks_submitted:
+                    try:
+                        tasks = build_tasks(h, edited_tasks.to_dict("records"))
+                    except TaskFormError as e:
+                        st.error("확정할 수 없습니다. 아래 항목을 고쳐주세요.")
+                        for message in e.messages:
+                            st.write(f"- {message}")
+                    else:
+                        st.session_state["task_lists"][i] = tasks
+                        st.session_state["task_drafts"].pop(i, None)
+                        st.session_state["flash"] = f"'{h.title}'의 준비 작업 {len(tasks)}개를 확정했습니다."
+                        warnings = task_warnings(h, tasks)
+                        st.session_state["flash_warning"] = "\n\n".join(warnings) if warnings else None
+                        st.rerun()
+
+            else:
+                if not h.rubric:
+                    st.caption("채점 기준이 없어 작업을 나눌 수 없습니다.")
+                # 분해도 AI를 한 번 부르므로, 무료 한도를 지키기 위해 분석 횟수를 함께 쓴다.
+                elif st.button("준비 작업 만들기", key=f"decompose_{i}", disabled=remaining == 0):
+                    with st.spinner("채점 기준을 작업으로 나누는 중입니다..."):
+                        try:
+                            task_list = decompose_handout(h)
+                        except ApiKeyError as e:
+                            st.session_state["flash_error"] = "AI 서비스 설정(API 키)에 문제가 있습니다. 앱 관리자에게 알려주세요."
+                            print(f"[분해 실패] 키 설정 오류: {e}", file=sys.stderr)
+                        except Exception:
+                            st.session_state["flash_error"] = "준비 작업을 만들지 못했습니다. 잠시 후 다시 시도해 주세요."
+                            print("[분해 실패] AI 호출 오류:", file=sys.stderr)
+                            traceback.print_exc()
+                        else:
+                            st.session_state["task_drafts"][i] = task_list.tasks
+                            st.session_state["task_draft_id"] += 1
+                        finally:
+                            st.session_state["analysis_count"] += 1
+                    st.rerun()
