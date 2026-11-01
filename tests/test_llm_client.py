@@ -23,7 +23,7 @@ def make_validation_error() -> ValidationError:
     raise AssertionError("빈 JSON이 통과하면 안 된다")
 
 
-@pytest.mark.parametrize("code", [429, 500, 503, 504])
+@pytest.mark.parametrize("code", [429, 500, 503])
 def test_temporary_errors_are_retryable(code):
     assert llm_client._is_retryable(FakeApiError(code))
 
@@ -35,6 +35,12 @@ def test_request_errors_are_not_retryable(code):
 
 def test_timeout_is_not_retried():
     assert not llm_client._is_retryable(httpx.ReadTimeout("느림"))
+
+
+def test_server_side_timeout_504_is_not_retried():
+    # 504는 서버가 제한 시간(60초)을 이미 다 쓰고 멈춘 것이라, 다시 보내면 또 60초를 기다리게 된다.
+    assert llm_client._is_timeout(FakeApiError(504))
+    assert not llm_client._is_retryable(FakeApiError(504))
 
 
 def test_bad_schema_and_network_drop_are_retryable():
@@ -55,7 +61,7 @@ def fake_client(monkeypatch, tmp_path):
     monkeypatch.setattr(llm_client, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(llm_client.time, "sleep", lambda seconds: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    state = {"calls": 0, "error": None, "text": None, "contents": None}
+    state = {"calls": 0, "error": None, "text": None, "contents": None, "config": None}
 
     class FakeResponse:
         def __init__(self, text):
@@ -66,12 +72,14 @@ def fake_client(monkeypatch, tmp_path):
         def generate_content(self, **kwargs):
             state["calls"] += 1
             state["contents"] = kwargs["contents"]
+            state["config"] = kwargs["config"]
             if state["error"] is not None:
                 raise state["error"]
             return FakeResponse(state["text"])
 
     class FakeClient:
         def __init__(self, **kwargs):
+            state["timeout"] = kwargs["http_options"].timeout
             self.models = FakeModels()
 
     # 문자열 경로로 바꾸면 테스트 파일이 SDK를 직접 import하지 않아도 된다.
@@ -95,6 +103,14 @@ def test_server_busy_is_tried_max_times(fake_client):
 
 def test_timeout_is_reported_as_server_busy_after_one_call(fake_client):
     fake_client["error"] = httpx.ReadTimeout("느림")
+    with pytest.raises(llm_client.ServerBusyError):
+        llm_client.extract_handout(b"%PDF-fake")
+    assert fake_client["calls"] == 1
+
+
+def test_504_is_reported_as_server_busy_after_one_call(fake_client):
+    # 2026-11-01 실제로 504가 3번 재시도되며 약 3분을 기다린 일이 있었다.
+    fake_client["error"] = FakeApiError(504)
     with pytest.raises(llm_client.ServerBusyError):
         llm_client.extract_handout(b"%PDF-fake")
     assert fake_client["calls"] == 1
@@ -135,6 +151,54 @@ def test_decompose_returns_tasks_and_sends_no_pdf(fake_client):
     # PDF 없이 글자 프롬프트 하나만 보낸다. (토큰 절약)
     assert len(fake_client["contents"]) == 1
     assert "자료 준비" in fake_client["contents"][0]
+
+
+def test_app_calls_leave_thinking_level_to_model(fake_client):
+    # 모델마다 지원하는 생각 수준이 달라, 앱 요청에서는 지정하지 않는다. (진단 스크립트에서만 지정)
+    fake_client["text"] = TASKS_JSON
+    llm_client.decompose_handout(make_confirmed_handout())
+    assert fake_client["config"].thinking_config is None
+
+    fake_client["text"] = make_confirmed_handout().model_dump_json()
+    llm_client.extract_handout(b"%PDF-fake")
+    assert fake_client["config"].thinking_config is None
+
+
+def test_temperature_is_left_to_model_default(fake_client):
+    # Gemini 3에서 temperature를 낮추면 루프에 빠질 수 있어, 추출·분해 모두 지정하지 않는다.
+    fake_client["text"] = TASKS_JSON
+    llm_client.decompose_handout(make_confirmed_handout())
+    assert fake_client["config"].temperature is None
+
+    fake_client["text"] = make_confirmed_handout().model_dump_json()
+    llm_client.extract_handout(b"%PDF-fake")
+    assert fake_client["config"].temperature is None
+
+
+def test_measure_reports_success_without_caching(fake_client, tmp_path):
+    fake_client["text"] = make_confirmed_handout().model_dump_json()
+    row = llm_client.measure_extract(b"%PDF-fake", thinking_level="LOW")
+    assert row["ok"] is True
+    assert row["thinking_level"] == "LOW"
+    assert isinstance(row["seconds"], float)
+    # 진단 결과가 캐시에 남으면 다음 측정이 실제 호출 없이 끝나 버린다.
+    assert not list(tmp_path.glob("*.json"))
+
+
+def test_measure_reports_timeout_once_without_raising(fake_client):
+    fake_client["error"] = FakeApiError(504)
+    row = llm_client.measure_extract(b"%PDF-fake")
+    assert row["ok"] is False
+    assert row["error"] == "시간 초과"
+    assert fake_client["calls"] == 1
+
+
+def test_timeout_message_shows_the_limit_actually_used(fake_client):
+    # 진단에서 180초를 기다렸는데 '60초'라고 나오면 측정 결과를 잘못 읽게 된다.
+    fake_client["error"] = FakeApiError(504)
+    with pytest.raises(llm_client.ServerBusyError, match="60초"):
+        llm_client.decompose_handout(make_confirmed_handout())
+    assert fake_client["timeout"] == llm_client.REQUEST_TIMEOUT_MS
 
 
 def test_decompose_uses_cache_even_if_due_date_changes(fake_client):

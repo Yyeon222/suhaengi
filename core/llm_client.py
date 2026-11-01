@@ -24,13 +24,20 @@ from core.schemas import Handout, TaskList
 CACHE_DIR = Path(".cache")
 # AI Studio에서 쓸 수 있는 모델 이름으로 바꿔도 된다. 환경 변수 LLM_MODEL 로도 지정 가능.
 # 2.5 계열은 예전부터 쓰던 사용자에게만 열려 있어 새 키로는 404가 나서, 무료 티어가 되는 정식 모델로 바꿨다. (2026-10-30)
-DEFAULT_MODEL = "gemini-3.8-flash"
+# gemini-3.8-flash는 같은 안내문 추출에 131~180초가 걸리거나 시간 초과로 실패했고,
+# flash-lite는 4.1초에 정상 종료했다(scripts/diagnose_llm.py로 측정, 2026-11-02). 그래서 가벼운 모델로 바꿨다.
+# -latest 같은 별칭은 가리키는 모델이 바뀌어 측정·평가를 재현할 수 없어 쓰지 않는다.
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 MAX_RETRIES = 3
 # 서버가 응답하지 않으면 끝없이 기다리던 문제(2026-10-31, 2분 넘게 멈춤)를 막는다. 단위는 밀리초(SDK 규칙).
 REQUEST_TIMEOUT_MS = 60_000
-# 기다리면 풀릴 수 있는 HTTP 상태 코드. 429=한도 초과, 500/503/504=서버 쪽 일시 문제.
+# 기다리면 풀릴 수 있는 HTTP 상태 코드. 429=한도 초과, 500/503=서버 쪽 일시 문제.
 # 400(잘못된 요청), 401/403(키·권한), 404(모델 없음)는 다시 보내도 결과가 같아 넣지 않는다.
-RETRYABLE_STATUS_CODES = {429, 500, 503, 504}
+# 504는 시간 초과로 따로 다룬다. (_is_timeout 참고)
+RETRYABLE_STATUS_CODES = {429, 500, 503}
+# 504 DEADLINE_EXCEEDED: SDK가 REQUEST_TIMEOUT_MS를 X-Server-Timeout 헤더로 서버에도 보내서,
+# 서버가 그 시간 안에 답을 못 끝내면 스스로 멈추고 이 코드를 돌려준다. 즉 '서버 쪽에서 난 시간 초과'다.
+SERVER_TIMEOUT_STATUS_CODE = 504
 
 
 class ApiKeyError(RuntimeError):
@@ -123,15 +130,24 @@ def _log_usage(model: str, response) -> None:
         "model": model,
         "input_tokens": getattr(usage, "prompt_token_count", None),
         "output_tokens": getattr(usage, "candidates_token_count", None),
+        # 답을 내기 전 '생각'에 쓴 토큰. output_tokens에 포함되지 않아 따로 적는다.
+        # 응답이 느린 원인이 생각 단계인지 숫자로 확인하려고 남긴다. (2026-11-01 504 계기)
+        "thinking_tokens": getattr(usage, "thoughts_token_count", None),
     }
     with open(CACHE_DIR / "usage.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 def _is_timeout(error: Exception) -> bool:
+    """우리 쪽(httpx)에서 기다리다 끊은 경우와, 서버가 제한 시간에 걸려 504를 준 경우를 모두 시간 초과로 본다.
+
+    둘 다 이미 제한 시간만큼 기다린 뒤라, 같은 규칙(재시도 없이 바로 안내)을 적용하려고 한 함수로 묶었다.
+    """
     import httpx
 
-    return isinstance(error, httpx.TimeoutException)
+    if isinstance(error, httpx.TimeoutException):
+        return True
+    return getattr(error, "code", None) == SERVER_TIMEOUT_STATUS_CODE
 
 
 def _is_retryable(error: Exception) -> bool:
@@ -143,7 +159,7 @@ def _is_retryable(error: Exception) -> bool:
     import httpx
     from pydantic import ValidationError
 
-    # 60초를 이미 기다린 뒤라 또 기다리게 하면 최대 3분이 된다. 바로 알리고 사용자가 나중에 다시 누르게 한다.
+    # 제한 시간(60초, 분해는 120초)을 이미 기다린 뒤라 또 기다리게 하면 몇 분이 된다. 바로 알리고 사용자가 나중에 다시 누르게 한다.
     if _is_timeout(error):
         return False
     status = getattr(error, "code", None)
@@ -159,6 +175,8 @@ def _call_model(
     cache_file: Path,
     model: str,
     pdf_bytes: Optional[bytes] = None,
+    thinking_level: Optional[str] = None,
+    timeout_ms: int = REQUEST_TIMEOUT_MS,
 ) -> BaseModel:
     """AI에 한 번 요청하고 schema 형식으로 돌려준다. 캐시·시간 제한·재시도·사용량 기록을 여기서 한 번에 처리한다.
 
@@ -167,24 +185,7 @@ def _call_model(
     if cache_file.exists():
         return schema.model_validate_json(cache_file.read_text(encoding="utf-8"))
 
-    # 무거운 라이브러리는 실제로 호출할 때만 불러온다. (테스트가 가벼워진다)
-    from google import genai
-    from google.genai import types
-
-    client = genai.Client(
-        api_key=_get_api_key(),
-        http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS),
-    )
-    config = types.GenerateContentConfig(
-        response_mime_type="application/json",
-        response_schema=schema,
-        temperature=0,  # 같은 입력에는 같은 결과가 나오도록
-        # 우리는 AI에게 함수를 넘기지 않으므로 자동 함수 호출(AFC)이 필요 없다. 켜 두면 경고만 찍힌다.
-        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-    )
-    contents: list = [prompt]
-    if pdf_bytes is not None:
-        contents.insert(0, types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"))
+    client, config, contents = _prepare_request(schema, prompt, pdf_bytes, thinking_level, timeout_ms)
 
     last_error: Optional[Exception] = None
     for attempt in range(MAX_RETRIES):
@@ -198,7 +199,7 @@ def _call_model(
         except Exception as e:
             last_error = e
             if _is_timeout(e):
-                raise ServerBusyError(f"AI 서버가 {REQUEST_TIMEOUT_MS // 1000}초 안에 응답하지 않았습니다.") from e
+                raise ServerBusyError(f"AI 서버가 {timeout_ms // 1000}초 안에 응답하지 않았습니다.") from e
             if not _is_retryable(e):
                 # from e: 원래 오류(상태 코드 등)를 traceback에 남겨 터미널에서 원인을 볼 수 있게 한다.
                 raise RuntimeError(f"AI 호출 실패(재시도해도 같은 오류): {e}") from e
@@ -208,6 +209,101 @@ def _call_model(
     if getattr(last_error, "code", None) in RETRYABLE_STATUS_CODES:
         raise ServerBusyError(f"AI 서버가 바빠 {MAX_RETRIES}번 모두 실패했습니다: {last_error}") from last_error
     raise RuntimeError(f"AI 호출에 {MAX_RETRIES}번 실패했습니다: {last_error}") from last_error
+
+
+def _prepare_request(
+    schema: type[BaseModel],
+    prompt: str,
+    pdf_bytes: Optional[bytes],
+    thinking_level: Optional[str],
+    timeout_ms: int,
+):
+    """클라이언트·설정·보낼 내용을 만든다.
+
+    실제 호출(_call_model)과 진단(measure_extract)이 '똑같은 요청'을 보내야 측정 결과를 믿을 수 있어서 한곳에 모았다.
+    """
+    # 무거운 라이브러리는 실제로 호출할 때만 불러온다. (테스트가 가벼워진다)
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(
+        api_key=_get_api_key(),
+        http_options=types.HttpOptions(timeout=timeout_ms),
+    )
+    config = types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema=schema,
+        # temperature는 일부러 지정하지 않아 모델 기본값(Gemini 3는 1.0)을 쓴다.
+        # 예전엔 같은 결과를 얻으려고 0으로 두었지만, Google은 Gemini 3에서 1.0 미만이면
+        # 같은 내용을 반복하는 루프에 빠질 수 있다고 경고한다. 실제로 0일 때 분해(120초)와
+        # 새 PDF 추출(60초, 2번 연속)이 시간 초과로 실패했다(2026-11-02).
+        # 같은 입력에 같은 결과는 캐시가 보장한다.
+        # 우리는 AI에게 함수를 넘기지 않으므로 자동 함수 호출(AFC)이 필요 없다. 켜 두면 경고만 찍힌다.
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        # None이면 모델 기본값을 쓴다. 지정하면 답하기 전 '생각' 단계의 깊이를 조절한다.
+        thinking_config=types.ThinkingConfig(thinking_level=thinking_level) if thinking_level else None,
+    )
+    contents: list = [prompt]
+    if pdf_bytes is not None:
+        contents.insert(0, types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"))
+    return client, config, contents
+
+
+def measure_extract(
+    pdf_bytes: bytes,
+    thinking_level: Optional[str] = None,
+    timeout_ms: int = 180_000,
+    model: Optional[str] = None,
+) -> dict:
+    """진단용: 추출 요청을 캐시·재시도 없이 딱 한 번 보내고, 걸린 시간과 토큰 수를 돌려준다.
+
+    앱에서는 쓰지 않는다. 실패해도 예외를 던지지 않고 결과에 담는다. (실패한 경우가 오히려 알고 싶은 정보라서)
+    결과 내용은 담지 않는다. 안내문 내용이 화면이나 로그에 남지 않게 하려는 것이다.
+    """
+    model = _resolve_model(model)
+    client, config, contents = _prepare_request(Handout, build_prompt(), pdf_bytes, thinking_level, timeout_ms)
+    row: dict = {"model": model, "thinking_level": thinking_level or "기본값", "timeout_s": timeout_ms // 1000}
+    start = time.monotonic()
+    try:
+        response = client.models.generate_content(model=model, contents=contents, config=config)
+    except Exception as e:
+        row.update(seconds=round(time.monotonic() - start, 1), ok=False)
+        row["error"] = "시간 초과" if _is_timeout(e) else f"{type(e).__name__} {getattr(e, 'code', '')}".strip()
+        return row
+
+    row["seconds"] = round(time.monotonic() - start, 1)
+    usage = getattr(response, "usage_metadata", None)
+    row["input_tokens"] = getattr(usage, "prompt_token_count", None)
+    row["output_tokens"] = getattr(usage, "candidates_token_count", None)
+    row["thinking_tokens"] = getattr(usage, "thoughts_token_count", None)
+    # STOP이면 정상 종료, MAX_TOKENS면 출력 한도까지 썼다는 뜻이라 같은 말을 반복(루프)했을 가능성이 있다.
+    candidates = getattr(response, "candidates", None) or []
+    finish = getattr(candidates[0], "finish_reason", None) if candidates else None
+    row["finish_reason"] = getattr(finish, "name", finish)
+    try:
+        Handout.model_validate_json(response.text)
+        row["ok"] = True
+    except Exception as e:
+        row.update(ok=False, error=f"스키마 불일치 ({type(e).__name__})")
+    return row
+
+
+def list_models() -> list:
+    """진단용: 이 API 키로 글 생성(generateContent)에 쓸 수 있는 모델 이름을 돌려준다.
+
+    모델 이름을 추측해서 넣으면 404만 나므로, 실제로 열려 있는 목록에서 고르려고 만들었다.
+    목록 조회는 생성 요청이 아니라 무료 한도를 거의 쓰지 않는다.
+    """
+    from google import genai
+
+    client = genai.Client(api_key=_get_api_key())
+    names = []
+    for item in client.models.list():
+        actions = getattr(item, "supported_actions", None) or []
+        if "generateContent" in actions:
+            # "models/이름" 형식으로 오므로, 요청할 때 쓰는 이름만 남긴다.
+            names.append(item.name.removeprefix("models/"))
+    return sorted(names)
 
 
 def _resolve_model(model: Optional[str]) -> str:
@@ -224,4 +320,6 @@ def decompose_handout(handout: Handout, model: Optional[str] = None) -> TaskList
     """확정된 수행평가를 받아 채점 기준별 준비 작업 목록(TaskList)으로 나눈다."""
     model = _resolve_model(model)
     prompt = build_decompose_prompt(handout)
+    # 느린 모델 때문에 넣었던 생각 수준 LOW·120초 제한은 모델을 바꾸며 뺐다(2026-11-02).
+    # 모델마다 지원하는 생각 수준이 달라(3.8-flash는 MINIMAL에 400), 지정하면 모델 교체 때 깨질 수 있다.
     return _call_model(TaskList, prompt, _hash_path(prompt.encode("utf-8") + model.encode("utf-8")), model)
