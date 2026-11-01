@@ -6,6 +6,7 @@ AI가 돌려주는 JSON은 반드시 이 구조에 맞아야 한다.
 주의: AI에게 넘기는 스키마라서 기본값(default)을 쓰지 않았다.
 값이 없을 수 있는 항목은 Optional(= null 허용)로 두고 '반드시 응답에 포함'시킨다.
 """
+from datetime import date
 from typing import Optional
 
 from pydantic import BaseModel, Field
@@ -47,3 +48,29 @@ class TaskList(BaseModel):
     """한 수행평가를 분해한 준비 작업 목록. (다음 단계에서 사용)"""
 
     tasks: list[PrepTask]
+
+
+# ---- 아래는 스케줄러(core/scheduler.py)의 출력이다. AI에 넘기지 않지만 같은 규칙(기본값 없음)을 따른다.
+
+
+class ScheduledTask(BaseModel):
+    """날짜가 정해진 준비 작업 한 개."""
+
+    day: date
+    handout_index: int = Field(description="입력 목록에서 몇 번째 수행평가인지(0부터). 제목이 같아도 구분하려고 둔다")
+    handout_title: str
+    task: PrepTask
+
+
+class UnscheduledTask(BaseModel):
+    """배치하지 못한 작업과 그 이유. 조용히 빼지 않고 사용자에게 보여주기 위해 따로 모은다."""
+
+    handout_index: int
+    handout_title: str
+    task: PrepTask
+    reason: str
+
+
+class Schedule(BaseModel):
+    items: list[ScheduledTask]
+    unscheduled: list[UnscheduledTask]

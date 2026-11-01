@@ -1,10 +1,12 @@
-"""수행이 화면: PDF 업로드 → 추출 → 확인·수정 → 확정 → 준비 작업 분해.
+"""수행이 화면: PDF 업로드 → 추출 → 확인·수정 → 확정 → 준비 작업 분해 → 일정 배치.
 
 이 파일에는 Streamlit 호출과 배치만 둔다.
-값 검사와 변환은 core/handout_form.py, core/tasks.py의 함수가 하고, AI 호출은 core/llm_client.py가 한다.
+값 검사와 변환은 core/handout_form.py, core/tasks.py, 날짜 배치는 core/scheduler.py의 함수가 하고,
+AI 호출은 core/llm_client.py가 한다.
 """
 import sys
 import traceback
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 import streamlit as st
@@ -22,9 +24,16 @@ from core.handout_form import (
     rubric_to_rows,
 )
 from core.llm_client import ApiKeyError, ServerBusyError, decompose_handout, extract_handout
+from core.scheduler import WEEKDAY_NAMES, daily_load, day_label, items_by_day, schedule_tasks
 from core.tasks import TaskFormError, build_tasks, task_warnings, tasks_to_rows, total_minutes
 
 st.set_page_config(page_title="수행이", page_icon="📝")
+
+# 배포 서버(Streamlit Cloud)는 UTC 시계라서, 그냥 date.today()를 쓰면 한국 밤 0~9시에 '어제'가 된다.
+# 한국은 서머타임이 없어 +9시간 고정으로 충분하다. (zoneinfo는 Windows에서 tzdata 패키지가 더 필요해서 피함)
+KST = timezone(timedelta(hours=9))
+# 요일별 가용 시간 기본값(분). 학기 중 평일 1시간, 주말 2시간을 가정했다. 사용자가 바꾼다.
+DEFAULT_WEEKDAY_MINUTES = [60, 60, 60, 60, 60, 120, 120]
 
 # Streamlit은 버튼을 누를 때마다 파일 전체를 위에서부터 다시 실행한다.
 # 그래서 실행 사이에 유지해야 하는 값은 session_state에 둔다. (브라우저 탭이 닫히면 사라짐 = 서버에 영구 저장 안 함)
@@ -276,3 +285,45 @@ if st.session_state["handouts"]:
                         st.session_state["task_drafts"][i] = task_list.tasks
                         st.session_state["task_draft_id"] += 1
                     st.rerun()
+
+# ---------------- 4. 일정 배치 ----------------
+task_lists = st.session_state["task_lists"]
+if task_lists:
+    st.header("4. 준비 일정")
+    st.write("요일별로 수행평가 준비에 쓸 수 있는 시간을 넣어 주세요. 마감이 가까운 작업부터 덜 바쁜 날에 나눠 놓습니다.")
+
+    # 7칸을 한 줄에 둔다. 위젯 key로 session_state에 남아서, 다른 버튼을 눌러 화면이 다시 그려져도 값이 유지된다.
+    columns = st.columns(7)
+    weekday_minutes = [
+        int(
+            col.number_input(
+                f"{name}(분)", min_value=0, max_value=1440, step=10, value=default, key=f"weekday_minutes_{n}"
+            )
+        )
+        for n, (col, name, default) in enumerate(zip(columns, WEEKDAY_NAMES, DEFAULT_WEEKDAY_MINUTES))
+    ]
+
+    today = datetime.now(KST).date()
+    # 스케줄러는 AI를 부르지 않고 빠르므로 버튼 없이 화면이 그려질 때마다 다시 계산한다.
+    assignments = [(st.session_state["handouts"][i], tasks) for i, tasks in sorted(task_lists.items())]
+    schedule = schedule_tasks(assignments, today, weekday_minutes)
+    st.caption(f"오늘({day_label(today)})부터 각 마감 **전날**까지만 배치합니다. 작업 하나는 하루에 몰아서 합니다.")
+
+    waiting = len(st.session_state["handouts"]) - len(task_lists)
+    if waiting:
+        st.caption(f"준비 작업을 확정하지 않은 수행평가 {waiting}개는 일정에서 빠졌습니다.")
+
+    # 못 넣은 작업을 먼저 보여준다. 조용히 빠지면 학생은 계획이 완성된 줄 알기 때문이다.
+    if schedule.unscheduled:
+        st.error(f"배치하지 못한 작업이 {len(schedule.unscheduled)}개 있습니다. 가용 시간을 늘리거나 작업을 나눠 보세요.")
+        for u in schedule.unscheduled:
+            st.write(f"- **{u.handout_title}** · {u.task.title} ({u.task.est_minutes}분): {u.reason}")
+
+    loads = daily_load(schedule, weekday_minutes)
+    for day, items in items_by_day(schedule).items():
+        used = sum(it.task.est_minutes for it in items)
+        st.markdown(
+            f"**{day_label(day)}** · {used}/{weekday_minutes[day.weekday()]}분 (부담 {loads[day]:.0%})"
+        )
+        for it in items:
+            st.write(f"- [{it.handout_title}] {it.task.title} · {it.task.est_minutes}분")
