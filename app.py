@@ -1,8 +1,8 @@
-"""수행이 화면: PDF 업로드 → 추출 → 확인·수정 → 확정 → 준비 작업 분해 → 일정 배치.
+"""수행이 화면: 로그인 → PDF 업로드 → 추출 → 확인·수정 → 확정 → 준비 작업 분해 → 일정 배치.
 
 이 파일에는 Streamlit 호출과 배치만 둔다.
 값 검사와 변환은 core/handout_form.py, core/tasks.py, 날짜 배치는 core/scheduler.py의 함수가 하고,
-AI 호출은 core/llm_client.py가 한다.
+AI 호출은 core/llm_client.py가 한다. 회원가입·로그인 규칙은 core/auth.py, 회원 DB는 core/user_store.py가 맡는다.
 """
 import sys
 import traceback
@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import streamlit as st
 
+from core.auth import AuthError, log_in, sign_up, update_profile
 from core.handout_form import (
     MAX_ANALYSES_PER_SESSION,
     HandoutFormError,
@@ -26,13 +27,14 @@ from core.handout_form import (
 from core.llm_client import ApiKeyError, ServerBusyError, decompose_handout, extract_handout
 from core.scheduler import WEEKDAY_NAMES, daily_load, day_label, items_by_day, schedule_tasks
 from core.tasks import TaskFormError, build_tasks, task_warnings, tasks_to_rows, total_minutes
+from core.user_store import SupabaseUserStore, UserStoreError
 
 st.set_page_config(page_title="수행이", page_icon="📝")
 
 # 배포 서버(Streamlit Cloud)는 UTC 시계라서, 그냥 date.today()를 쓰면 한국 밤 0~9시에 '어제'가 된다.
 # 한국은 서머타임이 없어 +9시간 고정으로 충분하다. (zoneinfo는 Windows에서 tzdata 패키지가 더 필요해서 피함)
 KST = timezone(timedelta(hours=9))
-# 요일별 가용 시간 기본값(분). 학기 중 평일 1시간, 주말 2시간을 가정했다. 사용자가 바꾼다.
+# 요일별 가용 시간 기본값(분). 학기 중 평일 1시간, 주말 2시간을 가정했다. 회원가입 화면의 처음 값으로 쓴다.
 DEFAULT_WEEKDAY_MINUTES = [60, 60, 60, 60, 60, 120, 120]
 
 # Streamlit은 버튼을 누를 때마다 파일 전체를 위에서부터 다시 실행한다.
@@ -47,6 +49,94 @@ st.session_state.setdefault("flash_error", None)   # 분석 실패 문구 (rerun
 st.session_state.setdefault("task_drafts", {})     # 수행평가 번호 → 확인 대기 중인 준비 작업 목록
 st.session_state.setdefault("task_lists", {})      # 수행평가 번호 → 확정된 준비 작업 목록
 st.session_state.setdefault("task_draft_id", 0)    # 새 작업 결과가 오면 표를 새로 그리기 위한 번호
+st.session_state.setdefault("user", None)          # 로그인한 학생의 UserProfile (비밀번호 해시는 담지 않음)
+
+DB_ERROR = "회원 정보를 불러오거나 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+
+
+@st.cache_resource
+def get_user_store() -> SupabaseUserStore:
+    # 연결 객체를 매 실행마다 새로 만들지 않고 서버에서 하나를 같이 쓴다. (설정이 없으면 예외가 나고 캐시되지 않음)
+    return SupabaseUserStore.from_settings()
+
+
+def weekday_inputs(key_prefix: str, defaults: list[int]) -> list[int]:
+    """월~일 가용 시간 입력칸 7개. 회원가입, 프로필 수정, 준비 일정에서 같은 모양으로 쓴다."""
+    columns = st.columns(7)
+    return [
+        int(col.number_input(f"{name}(분)", min_value=0, max_value=1440, step=10, value=default, key=f"{key_prefix}_{n}"))
+        for n, (col, name, default) in enumerate(zip(columns, WEEKDAY_NAMES, defaults))
+    ]
+
+
+def run_user_action(action, success_message: str) -> None:
+    """가입·로그인·프로필 저장을 실행하고, 성공하면 로그인 상태로 바꿔 화면을 다시 그린다."""
+    try:
+        profile = action(get_user_store())
+    except AuthError as e:
+        for message in e.messages:
+            st.error(message)
+    except UserStoreError as e:
+        # 자세한 원인은 서버 로그에만 남긴다. (키 값은 e에 들어 있지 않음)
+        st.error(DB_ERROR)
+        print(f"[회원 DB] {e}", file=sys.stderr)
+    else:
+        st.session_state["user"] = profile
+        st.session_state["flash"] = success_message
+        st.rerun()
+
+
+def show_login() -> None:
+    tab_login, tab_signup = st.tabs(["로그인", "회원가입"])
+    with tab_login:
+        with st.form("login_form"):
+            username = st.text_input("아이디")
+            password = st.text_input("비밀번호", type="password")
+            submitted = st.form_submit_button("로그인", type="primary")
+        if submitted:
+            run_user_action(lambda store: log_in(store, username, password), "로그인했습니다.")
+
+    with tab_signup:
+        st.caption("이름·이메일은 받지 않습니다. 그래서 비밀번호를 잊으면 찾을 수 없어요. 다른 사이트와 같은 비밀번호는 쓰지 마세요.")
+        with st.form("signup_form"):
+            username = st.text_input("아이디 (영어 소문자·숫자·_ 4~20자)")
+            password = st.text_input("비밀번호 (8자 이상)", type="password")
+            password_confirm = st.text_input("비밀번호 확인", type="password")
+            grade = st.selectbox("학년", [1, 2, 3], format_func=lambda g: f"고{g}")
+            st.markdown("**요일별로 수행평가 준비에 쓸 수 있는 시간**")
+            weekday_minutes = weekday_inputs("signup_minutes", DEFAULT_WEEKDAY_MINUTES)
+            submitted = st.form_submit_button("가입하기", type="primary")
+        if submitted:
+            run_user_action(
+                lambda store: sign_up(store, username, password, password_confirm, grade, weekday_minutes),
+                "가입했습니다. 환영해요!",
+            )
+
+
+def show_account_sidebar(user) -> None:
+    with st.sidebar:
+        st.markdown(f"**{user.username}** · 고{user.grade}")
+        with st.expander("프로필 수정"):
+            with st.form("profile_form"):
+                grade = st.selectbox("학년", [1, 2, 3], index=user.grade - 1, format_func=lambda g: f"고{g}")
+                # 사이드바는 좁아서 7칸을 한 줄에 두지 않고 세로로 놓는다.
+                weekday_minutes = [
+                    int(st.number_input(f"{name}(분)", min_value=0, max_value=1440, step=10,
+                                        value=user.weekday_minutes[n], key=f"profile_minutes_{n}"))
+                    for n, name in enumerate(WEEKDAY_NAMES)
+                ]
+                saved = st.form_submit_button("저장")
+            if saved:
+                # 준비 일정의 입력칸은 key로 값을 기억하므로, 지워야 새 프로필 값으로 다시 채워진다.
+                for n in range(7):
+                    st.session_state.pop(f"weekday_minutes_{n}", None)
+                run_user_action(
+                    lambda store: update_profile(store, user.username, grade, weekday_minutes), "프로필을 저장했습니다."
+                )
+        if st.button("로그아웃"):
+            # 분석 결과까지 모두 지운다. 공용 컴퓨터에서 다음 사람이 보지 못하게 하려고.
+            st.session_state.clear()
+            st.rerun()
 
 
 def run_ai_call(call, failure_message: str, log_label: str):
@@ -84,6 +174,11 @@ def run_ai_call(call, failure_message: str, log_label: str):
 
 st.title("📝 수행이")
 st.caption("수행평가 안내문을 읽고 준비 계획을 짜주는 코치")
+
+if st.session_state["user"] is None:
+    show_login()
+    st.stop()  # 로그인 전에는 아래 화면을 그리지 않는다.
+show_account_sidebar(st.session_state["user"])
 st.info("이름·학번 등 개인정보는 지우고 올려주세요. 무료 AI 서비스를 사용하므로 입력 내용이 서비스 개선에 쓰일 수 있습니다.")
 
 if st.session_state["flash"]:
@@ -290,18 +385,11 @@ if st.session_state["handouts"]:
 task_lists = st.session_state["task_lists"]
 if task_lists:
     st.header("4. 준비 일정")
-    st.write("요일별로 수행평가 준비에 쓸 수 있는 시간을 넣어 주세요. 마감이 가까운 작업부터 덜 바쁜 날에 나눠 놓습니다.")
+    st.write("요일별로 수행평가 준비에 쓸 수 있는 시간입니다. 마감이 가까운 작업부터 덜 바쁜 날에 나눠 놓습니다.")
+    st.caption("프로필의 공부 시간으로 채웠어요. 여기서 바꾸면 이번 계획에만 쓰이고, 계속 쓰려면 왼쪽 '프로필 수정'에서 저장하세요.")
 
-    # 7칸을 한 줄에 둔다. 위젯 key로 session_state에 남아서, 다른 버튼을 눌러 화면이 다시 그려져도 값이 유지된다.
-    columns = st.columns(7)
-    weekday_minutes = [
-        int(
-            col.number_input(
-                f"{name}(분)", min_value=0, max_value=1440, step=10, value=default, key=f"weekday_minutes_{n}"
-            )
-        )
-        for n, (col, name, default) in enumerate(zip(columns, WEEKDAY_NAMES, DEFAULT_WEEKDAY_MINUTES))
-    ]
+    # 위젯 key로 session_state에 남아서, 다른 버튼을 눌러 화면이 다시 그려져도 값이 유지된다.
+    weekday_minutes = weekday_inputs("weekday_minutes", st.session_state["user"].weekday_minutes)
 
     today = datetime.now(KST).date()
     # 스케줄러는 AI를 부르지 않고 빠르므로 버튼 없이 화면이 그려질 때마다 다시 계산한다.

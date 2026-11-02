@@ -7,7 +7,7 @@ AI가 돌려주는 JSON은 반드시 이 구조에 맞아야 한다.
 값이 없을 수 있는 항목은 Optional(= null 허용)로 두고 '반드시 응답에 포함'시킨다.
 """
 from datetime import date
-from typing import Optional
+from typing import Annotated, Optional
 
 from pydantic import BaseModel, Field
 
@@ -76,3 +76,16 @@ class UnscheduledTask(BaseModel):
 class Schedule(BaseModel):
     items: list[ScheduledTask]
     unscheduled: list[UnscheduledTask]
+
+
+# ---- 회원 프로필. AI에 넘기지 않는다. 회원 DB(core/user_store.py)와 화면이 이 구조만 믿고 동작한다.
+
+
+class UserProfile(BaseModel):
+    """로그인한 학생의 프로필. 비밀번호(해시)는 일부러 넣지 않았다. 화면까지 해시가 흘러가지 않게 하려고."""
+
+    username: str
+    # 나이 대신 학년을 받는다. 나이보다 덜 민감하고, 수행평가 계획에는 학년이면 충분하다. (2026-11-03 사용자 결정)
+    grade: int = Field(ge=1, le=3, description="고등학교 학년(1~3)")
+    # 스케줄러의 weekday_minutes와 같은 형식(월~일, 분). 길이와 범위는 DB에서도 한 번 더 막는다.
+    weekday_minutes: list[Annotated[int, Field(ge=0, le=1440)]] = Field(min_length=7, max_length=7)
