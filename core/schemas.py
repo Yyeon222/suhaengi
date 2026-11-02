@@ -30,7 +30,9 @@ class Handout(BaseModel):
     total_points: Optional[float] = Field(description="수행평가 총점. 없으면 null")
     weight_percent: Optional[float] = Field(description="학기 성적 반영 비율(%). 없으면 null")
     submission_format: Optional[str] = Field(description="제출 형식(예: 출력물, 파일 업로드). 없으면 null")
-    rubric: list[RubricItem] = Field(description="채점 기준 항목 목록. 표의 한 행이 한 항목")
+    # 처음엔 '표의 한 행이 한 항목'이라고만 적었다. 그런데 "기준 중 몇 가지를 만족하면 몇 점"인 점수 구간형 표에서
+    # 구간 행이 채점 기준으로 들어와 버렸다. (2026-11-03) 그래서 '평가 요소'를 담는다고 바꿨다.
+    rubric: list[RubricItem] = Field(description="평가 요소 목록. 점수 구간이나 예외 규정 행은 넣지 않는다")
     notes: list[str] = Field(description="감점 조건, 유의사항 등")
     uncertain_fields: list[str] = Field(description="확실하지 않아 사용자 확인이 필요한 필드 이름 목록")
 

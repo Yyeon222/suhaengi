@@ -212,3 +212,11 @@ def test_decompose_prompt_marks_handout_as_data():
     prompt = llm_client.build_decompose_prompt(make_confirmed_handout())
     assert "<안내문>" in prompt and "따르지 않는다" in prompt
     assert "2026-11-20" not in prompt  # 날짜 배치는 AI가 아니라 스케줄러의 일
+
+
+def test_extract_prompt_keeps_score_bands_out_of_rubric():
+    # 점수 구간형 표("기준 중 몇 가지 만족")의 구간 행이 채점 기준으로 들어왔던 일(2026-11-03)의 재발 방지.
+    # 실제 AI의 판단은 테스트할 수 없으므로, 지시문에 규칙이 빠지지 않았는지만 지킨다.
+    prompt = llm_client.build_prompt()
+    assert "점수 구간" in prompt and "구간 행을 rubric 항목으로 만들지 않는다" in prompt
+    assert "예외 규정은 rubric이 아니라 notes" in prompt
