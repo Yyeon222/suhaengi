@@ -4,8 +4,10 @@ accuracy: data/samples/X.pdf를 추출해 data/labels/X.json(정답, Handout 형
           실제 AI를 부르지만 같은 PDF는 캐시(.cache/)를 쓰므로, 다시 돌려도 무료 한도를 또 쓰지 않는다.
           출력에는 안내문 본문을 넣지 않고 필드 이름과 정답값/추출값만 보여준다.
 simulate: 가상 시나리오에서 마감순 단순 배치와 균형 배치(스케줄러 v1)를 비교한다. AI를 부르지 않는다.
+check:    data/labels/의 정답 JSON 형식만 점검한다. AI를 부르지 않는다. accuracy 전에 돌린다.
 
 실행 (프로젝트 폴더에서):
+    python -m scripts.evaluate check
     python -m scripts.evaluate accuracy
     python -m scripts.evaluate simulate
     python -m scripts.evaluate simulate --seed 1 --count 300
@@ -20,11 +22,14 @@ from core.evaluation import (
     CROWDED_THRESHOLD,
     HandoutResult,
     compare_handout,
+    label_errors,
+    label_warnings,
     make_scenarios,
     schedule_by_deadline,
     schedule_metrics,
     summarize,
 )
+from core.handout_form import format_validation_error
 # AI SDK는 여기서 import하지 않는다. AI 호출은 core/llm_client.py 한 곳에만 두는 규칙 때문이다.
 from core.llm_client import extract_handout
 from core.scheduler import schedule_tasks
@@ -32,6 +37,9 @@ from core.schemas import Handout
 
 SAMPLES_DIR = Path("data/samples")
 LABELS_DIR = Path("data/labels")
+# 'utf-8-sig'는 메모장이 'UTF-8 (BOM)'으로 저장할 때 맨 앞에 붙는 표시를 떼고 읽는다.
+# 그냥 'utf-8'로 읽으면 그 표시 때문에 JSON 문법 오류가 난다.
+LABEL_ENCODING = "utf-8-sig"
 
 
 def _percent(value: Optional[float]) -> str:
@@ -51,9 +59,14 @@ def run_accuracy() -> None:
     failed: list[str] = []
     for stem in sorted(labels.keys() & pdfs.keys()):
         try:
-            label = Handout.model_validate_json(labels[stem].read_text(encoding="utf-8"))
+            label = Handout.model_validate_json(labels[stem].read_text(encoding=LABEL_ENCODING))
         except ValidationError as error:
             print(f"[오류] 정답 JSON 형식이 Handout과 다름: {stem}.json ({error.error_count()}개 문제)")
+            failed.append(stem)
+            continue
+        # 정답이 잘못돼 있으면 AI가 맞혀도 오답으로 세진다. 그런 샘플은 AI를 부르기 전에 뺀다. (한도도 아낀다)
+        if label_errors(label):
+            print(f"[오류] 정답 라벨에 문제가 있음: {stem}.json (python -m scripts.evaluate check 로 확인)")
             failed.append(stem)
             continue
         try:
@@ -85,6 +98,36 @@ def run_accuracy() -> None:
                 print(f"    {line}")
     if failed:
         print("\n실패·건너뜀: " + ", ".join(failed))
+
+
+def run_check() -> None:
+    labels = sorted(LABELS_DIR.glob("*.json"))
+    if not labels:
+        print("점검할 정답이 없습니다. data/labels/X.json을 넣어 주세요. (작성법: docs/LABELING.md)")
+        return
+    pdf_stems = {p.stem for p in SAMPLES_DIR.glob("*.pdf")}
+
+    bad = 0
+    for path in labels:
+        try:
+            label = Handout.model_validate_json(path.read_text(encoding=LABEL_ENCODING))
+        except ValidationError as error:
+            errors = format_validation_error(error)
+            warnings = []
+        else:
+            errors = label_errors(label)
+            warnings = label_warnings(label)
+        if path.stem not in pdf_stems:
+            warnings.append(f"짝이 되는 data/samples/{path.stem}.pdf가 없어 accuracy에서 건너뜁니다.")
+
+        bad += bool(errors)
+        print(f"{'[오류]' if errors else '[확인]' if warnings else '[통과]'} {path.name}")
+        for line in errors:
+            print(f"    오류: {line}")
+        for line in warnings:
+            print(f"    확인: {line}")
+
+    print(f"\n정답 {len(labels)}개 중 오류 {bad}개. 오류가 있는 라벨은 고친 뒤 accuracy를 돌려 주세요.")
 
 
 def run_simulate(seed: int, count: int) -> None:
@@ -120,13 +163,16 @@ def run_simulate(seed: int, count: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="수행이 4단계 평가")
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("check", help="정답 JSON 형식 점검 (AI 호출 없음)")
     sub.add_parser("accuracy", help="추출 정확도 측정 (실제 AI 호출, 캐시 사용)")
     sim = sub.add_parser("simulate", help="마감순 vs 균형 배치 시뮬레이션 (AI 호출 없음)")
     sim.add_argument("--seed", type=int, default=0, help="시나리오 난수 seed (기본 0)")
     sim.add_argument("--count", type=int, default=100, help="시나리오 개수 (기본 100)")
     args = parser.parse_args()
 
-    if args.command == "accuracy":
+    if args.command == "check":
+        run_check()
+    elif args.command == "accuracy":
         run_accuracy()
     else:
         if args.count < 1:
