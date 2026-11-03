@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Optional
 
+from core.handout_form import rubric_points_warning
 from core.scheduler import _check_weekday_minutes, daily_load
 from core.schemas import Handout, PrepTask, RubricItem, Schedule, ScheduledTask, UnscheduledTask
 
@@ -146,6 +147,58 @@ def summarize(results: list[HandoutResult]) -> dict:
         "missing_rate": _rate(missing, rubric_total),
         "mistakes": mistakes,
     }
+
+
+# ---------------------------------------------------------------- 정답 라벨 점검
+
+
+def label_errors(label: Handout) -> list[str]:
+    """정답 라벨에서 '이대로 두면 정확도 숫자가 틀어지는' 문제를 찾는다.
+
+    스키마(Handout)는 AI 응답 형식이라 날짜 형식 같은 제약이 없다. 그래서 형식은 통과해도
+    비교에서 엉뚱하게 '오답'으로 세지는 라벨이 생길 수 있다. 그런 것만 골라 낸다.
+    """
+    errors = []
+
+    if label.due_date is not None:
+        # fromisoformat만 쓰면 Python 3.11부터 '20261120' 같은 다른 ISO 형식도 통과한다.
+        # 비교는 글자 그대로 하므로, 다시 문자열로 바꿨을 때 똑같은지까지 본다.
+        try:
+            ok = date.fromisoformat(label.due_date).isoformat() == label.due_date
+        except ValueError:
+            ok = False
+        if not ok:
+            errors.append(f"마감일 '{label.due_date}': YYYY-MM-DD 형식이 아닙니다. (예: 2026-11-05)")
+
+    seen: dict[str, str] = {}
+    for index, item in enumerate(label.rubric, start=1):
+        name = normalize_name(item.criterion)
+        if not name:
+            errors.append(f"채점 기준 {index}번: 평가 요소 이름이 비어 있습니다.")
+            continue
+        # 정규화한 이름이 같은 항목이 둘이면 어느 쪽과 짝지을지 정할 수 없어 누락률이 틀어진다.
+        if name in seen:
+            errors.append(f"채점 기준 {index}번 '{item.criterion}': '{seen[name]}'과 이름이 같습니다.")
+        else:
+            seen[name] = item.criterion
+        if item.points is not None and item.points < 0:
+            errors.append(f"채점 기준 {index}번 '{item.criterion}' 배점: 0 이상이어야 합니다.")
+
+    if label.total_points is not None and label.total_points < 0:
+        errors.append("총점: 0 이상이어야 합니다.")
+    return errors
+
+
+def label_warnings(label: Handout) -> list[str]:
+    """틀렸다고 단정할 수는 없지만 안내문을 다시 볼 만한 점. 계산은 그대로 한다."""
+    warnings = []
+    # 확인 화면과 같은 기준을 쓰려고 handout_form의 함수를 그대로 쓴다.
+    points_warning = rubric_points_warning(label)
+    if points_warning:
+        warnings.append(points_warning)
+    if not label.rubric:
+        warnings.append("채점 기준이 비어 있습니다. 이 샘플은 누락률 계산에 들어가지 않습니다.")
+    return warnings
 
 
 # ---------------------------------------------------------------- 마감순 단순 배치 (비교 기준)
