@@ -1,0 +1,35 @@
+# 수행이 화면 테마. 컨셉과 이유는 docs/DESIGN.md에 있다.
+# 커스텀 CSS 대신 이 설정만 쓴다: Streamlit 버전이 바뀌어도 깨지지 않고, 어디서 무엇을 바꿨는지 설명하기 쉽다.
+
+[theme]
+base = "light"
+
+# 볼펜 남색 한 계열을 진하기 3단계로 나눠 위계를 만든다. (진함: 제목·버튼 / 중간: 막대 / 옅음: 바탕)
+primaryColor = "#1F3A8A"
+blueColor = "#4A6FD1"
+blueBackgroundColor = "#DCE4FA"
+secondaryBackgroundColor = "#EEF2FC"
+backgroundColor = "#FFFFFF"
+textColor = "#1A1F2E"
+linkColor = "#1F3A8A"
+
+# 형광펜 노랑은 강조 한 곳(가장 배점 큰 채점 기준)에만 쓴다.
+yellowBackgroundColor = "#FFE45C"
+yellowTextColor = "#1A1F2E"
+
+# 빨간 펜은 "꼭 봐야 할 곳"(배치 실패, 확정 오류)에만 나오도록 경고 색으로 둔다.
+redColor = "#C0392B"
+redTextColor = "#C0392B"
+
+# 글꼴 3종, 역할 하나씩. 한글 웹 글꼴이 늦게 오면 뒤의 기본 글꼴이 먼저 보인다.
+# 제목: 붓글씨 느낌이 살짝 있는 명조 계열이라 '코치의 한마디' 같은 무게를 준다.
+headingFont = "Hahmlet:https://fonts.googleapis.com/css2?family=Hahmlet:wght@500;700&display=swap, serif"
+# 본문: 화면에서 오래 읽어도 편한 고딕.
+font = "IBM Plex Sans KR:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&display=swap, sans-serif"
+# 숫자: 글자 폭이 같아 마감일·점수·분이 줄 맞춰 보인다. `30점`처럼 코드 표시로 감싼 곳에만 쓰인다.
+codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&display=swap, monospace"
+codeTextColor = "#1F3A8A"
+codeBackgroundColor = "#EEF2FC"
+
+baseRadius = "0.5rem"
+showWidgetBorder = true

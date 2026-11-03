@@ -29,7 +29,8 @@ from core.scheduler import WEEKDAY_NAMES, daily_load, day_label, items_by_day, s
 from core.tasks import TaskFormError, build_tasks, task_warnings, tasks_to_rows, total_minutes
 from core.user_store import SupabaseUserStore, UserStoreError
 
-st.set_page_config(page_title="수행이", page_icon="📝")
+# 이모지 대신 Material 아이콘을 쓴다. 운영체제마다 이모지 모양이 달라 화면 인상이 흔들리기 때문. (docs/DESIGN.md)
+st.set_page_config(page_title="수행이", page_icon=":material/edit_note:")
 
 # 배포 서버(Streamlit Cloud)는 UTC 시계라서, 그냥 date.today()를 쓰면 한국 밤 0~9시에 '어제'가 된다.
 # 한국은 서머타임이 없어 +9시간 고정으로 충분하다. (zoneinfo는 Windows에서 tzdata 패키지가 더 필요해서 피함)
@@ -139,6 +140,40 @@ def show_account_sidebar(user) -> None:
             st.rerun()
 
 
+def show_handout_heading(h) -> None:
+    """수행평가 카드의 머리. 정보를 가운뎃점으로 이어 붙이지 않고, 숫자가 먼저 눈에 들어오게 짧은 문장으로 쓴다."""
+    days_left = (parse_due_date(h.due_date) - today).days
+    st.markdown(f"#### {h.title}")
+    st.caption(h.subject)
+    # 숫자를 코드 표시로 감싸면 config.toml의 codeFont(숫자용 글꼴)로 보인다. 쉼표가 붙으면 어색해서 문장을 나눴다.
+    points = f" 총점은 `{h.total_points:g}점`이에요." if h.total_points is not None else ""
+    st.markdown(f"마감까지 `{days_left}일` 남았어요.{points}")
+
+
+def show_rubric_map(h) -> None:
+    """배점 지도: 채점 기준을 배점 크기 막대로 보여준다. 화면에서 유일하게 강하게 강조하는 곳이다.
+
+    막대 길이는 ProgressColumn이 (배점 ÷ max_value)로 그려 주므로 비율을 따로 계산하지 않는다.
+    max_value를 총점이 아니라 '채점 항목 배점의 합'으로 둔 이유: 둘이 다를 때(rubric_points_warning) 막대가 100%를 넘지 않게.
+    """
+    scored = sorted((item for item in h.rubric if item.points), key=lambda item: item.points, reverse=True)
+    if not scored:
+        return
+    top = scored[0]
+    st.markdown(f"가장 큰 건 :yellow-background[**{top.criterion} {top.points:g}점**]이에요. 여기부터 챙기세요.")
+    st.dataframe(
+        pd.DataFrame({"criterion": [i.criterion for i in scored], "points": [i.points for i in scored]}),
+        column_config={
+            # 열 너비를 고정하지 않는다: 고정하면 휴대폰 폭에서 막대 끝 점수가 잘린다.
+            "criterion": "채점 기준",
+            "points": st.column_config.ProgressColumn(
+                "배점", min_value=0, max_value=sum(i.points for i in scored), format="%g점"
+            ),
+        },
+        hide_index=True,
+    )
+
+
 def run_ai_call(call, failure_message: str, log_label: str):
     """AI 호출 하나를 실행하고, 실패하면 화면 문구와 사용 횟수를 정리한다. 성공하면 결과를, 실패하면 None을 돌려준다.
 
@@ -172,14 +207,19 @@ def run_ai_call(call, failure_message: str, log_label: str):
     return None
 
 
-st.title("📝 수행이")
-st.caption("수행평가 안내문을 읽고 준비 계획을 짜주는 코치")
+st.title("수행이")
+st.caption("채점 기준을 읽고, 어디에 힘을 쓸지 짚어 주는 수행평가 코치예요.")
 
 if st.session_state["user"] is None:
     show_login()
     st.stop()  # 로그인 전에는 아래 화면을 그리지 않는다.
 show_account_sidebar(st.session_state["user"])
-st.info("이름·학번 등 개인정보는 지우고 올려주세요. 무료 AI 서비스를 사용하므로 입력 내용이 서비스 개선에 쓰일 수 있습니다.")
+st.info(
+    "이름·학번 등 개인정보는 지우고 올려주세요. 무료 AI 서비스를 사용하므로 입력 내용이 서비스 개선에 쓰일 수 있습니다.",
+    icon=":material/shield_person:",
+)
+# 남은 일수 계산과 4단계 배치가 같은 '오늘'을 쓰도록 한 번만 구한다.
+today = datetime.now(KST).date()
 
 if st.session_state["flash"]:
     st.success(st.session_state["flash"])
@@ -191,7 +231,7 @@ if st.session_state["flash_warning"]:
 # ---------------- 1. 업로드와 분석 ----------------
 st.header("1. 안내문 올리기")
 remaining = remaining_analyses(st.session_state["analysis_count"])
-st.write(f"남은 분석 횟수: **{remaining} / {MAX_ANALYSES_PER_SESSION}**")
+st.markdown(f"남은 분석 횟수 `{remaining} / {MAX_ANALYSES_PER_SESSION}`")
 
 uploaded = st.file_uploader("수행평가 안내문 PDF", type=["pdf"])
 upload_error = check_upload_size(uploaded.size) if uploaded else None
@@ -228,7 +268,7 @@ if draft is not None:
     st.header("2. 추출 결과 확인하기")
     st.write("AI는 틀릴 수 있습니다. 원문과 비교해서 고친 뒤 **확정**을 눌러주세요.")
     if draft.uncertain_fields:
-        st.warning("⚠️ 표시된 항목은 AI가 확신하지 못한 값입니다. 꼭 확인해 주세요.")
+        st.warning("표시된 항목은 AI가 확신하지 못한 값이에요. 꼭 원문과 비교해 주세요.", icon=":material/priority_high:")
 
     uncertain = draft.uncertain_fields
     k = st.session_state["draft_id"]  # 위젯 key에 붙여, 새 결과가 오면 이전 입력값이 남지 않게 함
@@ -311,7 +351,8 @@ if st.session_state["handouts"]:
     # 확정 목록은 추가만 되고 지워지지 않으므로, 목록 안의 위치(i)를 수행평가 번호로 쓴다.
     for i, h in enumerate(st.session_state["handouts"]):
         with st.container(border=True):
-            st.markdown(f"**{h.subject}** · {h.title} · 마감 {h.due_date} · 채점 항목 {len(h.rubric)}개")
+            show_handout_heading(h)
+            show_rubric_map(h)
 
             confirmed_tasks = st.session_state["task_lists"].get(i)
             draft_tasks = st.session_state["task_drafts"].get(i)
@@ -391,7 +432,6 @@ if task_lists:
     # 위젯 key로 session_state에 남아서, 다른 버튼을 눌러 화면이 다시 그려져도 값이 유지된다.
     weekday_minutes = weekday_inputs("weekday_minutes", st.session_state["user"].weekday_minutes)
 
-    today = datetime.now(KST).date()
     # 스케줄러는 AI를 부르지 않고 빠르므로 버튼 없이 화면이 그려질 때마다 다시 계산한다.
     assignments = [(st.session_state["handouts"][i], tasks) for i, tasks in sorted(task_lists.items())]
     schedule = schedule_tasks(assignments, today, weekday_minutes)
@@ -408,10 +448,32 @@ if task_lists:
             st.write(f"- **{u.handout_title}** · {u.task.title} ({u.task.est_minutes}분): {u.reason}")
 
     loads = daily_load(schedule, weekday_minutes)
-    for day, items in items_by_day(schedule).items():
-        used = sum(it.task.est_minutes for it in items)
-        st.markdown(
-            f"**{day_label(day)}** · {used}/{weekday_minutes[day.weekday()]}분 (부담 {loads[day]:.0%})"
+    by_day = items_by_day(schedule)
+    if by_day:
+        # 하루 부담을 막대로 먼저 보여준다. 숫자 목록보다 '어느 날이 빠듯한지'가 한눈에 보인다.
+        # 막대 색은 테마의 중간 남색(blueColor). 빨간색은 아래 '빠듯해요' 표시에만 남겨 둔다.
+        st.dataframe(
+            pd.DataFrame({
+                "day": [day_label(day) for day in by_day],
+                "minutes": [f"{sum(it.task.est_minutes for it in items)} / {weekday_minutes[day.weekday()]}분"
+                            for day, items in by_day.items()],
+                # 'percent' 형식은 83.33%처럼 소수가 붙어서, 100을 곱해 정수 %로 보여준다.
+                "load": [round(loads[day] * 100) for day in by_day],
+            }),
+            column_config={
+                "day": "날짜",
+                "minutes": "쓰는 시간",
+                "load": st.column_config.ProgressColumn(
+                    "하루 부담", min_value=0, max_value=100, format="%d%%", color="blue"
+                ),
+            },
+            hide_index=True,
         )
+
+    for day, items in by_day.items():
+        used = sum(it.task.est_minutes for it in items)
+        # 80% 이상인 날만 빨간 펜으로 짚어 준다. 경고 색을 한 화면에 몇 군데로 줄이기 위해 기준을 높게 잡았다.
+        tight = " :red[빠듯해요]" if loads[day] >= 0.8 else ""
+        st.markdown(f"**{day_label(day)}** `{used}분`{tight}")
         for it in items:
-            st.write(f"- [{it.handout_title}] {it.task.title} · {it.task.est_minutes}분")
+            st.markdown(f"- {it.task.title} `{it.task.est_minutes}분` :gray[{it.handout_title}]")
