@@ -6,6 +6,8 @@
 규칙
 - 하루 부담 = 그날 배정된 작업 시간 합 ÷ 그날 가용 시간(요일별 사용자 입력).
 - 마감이 가까운 작업부터, 배치했을 때 부담이 가장 낮아지는 날에 놓는다. 동률이면 이른 날.
+- 단, 뒤 작업들이 들어갈 자리를 남기도록 '마지막 가능일'(역산) 이후로는 놓지 않는다.
+  남은 작업을 다 넣을 방법이 아예 없으면, 최대한 많이 넣으려고 들어가는 가장 이른 날에 놓는다.
 - 마감일 당일과 그 이후에는 놓지 않는다. (당일은 제출하느라 시간이 없을 수 있어서 전날까지만)
 - 작업은 쪼개지 않는다. 작업 하나 = 하루 한 칸.
 - 같은 수행평가 안에서는 order 순서를 지킨다. 뒤 작업은 앞 작업과 같은 날이거나 그 이후.
@@ -31,6 +33,38 @@ def _check_weekday_minutes(weekday_minutes: list[int]) -> None:
 
 def _days(start: date, last: date) -> list[date]:
     return [start + timedelta(days=n) for n in range((last - start).days + 1)]
+
+
+def _latest_days(
+    tasks: list[PrepTask],
+    earliest: date,
+    last_day: date,
+    used: dict[date, int],
+    weekday_minutes: list[int],
+) -> Optional[list[date]]:
+    """남은 작업들을 마감 전날부터 거꾸로, 최대한 늦은 날에 채워 본다. (역산)
+
+    돌려주는 목록의 k번째 날 = k번째 작업의 '마지막 가능일'. 그보다 늦게 놓으면 뒤 작업이 들어갈 자리가 모자란다.
+    거꾸로 채워도 다 안 들어가면 어떻게 놓아도 다 넣을 수 없다는 뜻이라 None을 돌려준다.
+
+    균형 배치만 쓰면 1번 작업이 부담이 낮은 마감 직전 주말로 가고, 순서 규칙 때문에 뒤 작업이
+    그 뒤 며칠에 몰려 실패했다. (2026-11-03 simulate: 배치 실패가 단순 배치의 2배) 그래서 넣었다.
+    """
+    trial = dict(used)  # 시험 삼아 채워 보는 것이라 실제 배정(used)은 건드리지 않는다.
+    days: list[date] = []
+    day = last_day
+    for task in reversed(tasks):
+        # 순서 규칙을 거꾸로 적용: 앞 작업은 뒤 작업과 같은 날이거나 그 전이어야 하므로 day를 늘리지 않는다.
+        while day >= earliest:
+            cap = weekday_minutes[day.weekday()]
+            if cap != 0 and trial.get(day, 0) + task.est_minutes <= cap:
+                break
+            day -= timedelta(days=1)
+        if day < earliest:
+            return None
+        trial[day] = trial.get(day, 0) + task.est_minutes
+        days.append(day)
+    return list(reversed(days))
 
 
 def schedule_tasks(
@@ -76,7 +110,7 @@ def schedule_tasks(
         earliest = start  # 순서를 지키기 위해, 앞 작업을 놓은 날부터만 찾는다.
         blocked = False  # 앞 작업을 못 놓았으면 뒤 작업도 순서를 보장할 수 없다.
 
-        for task in ordered:
+        for k, task in enumerate(ordered):
             if blocked:
                 skip(task, "앞 순서의 작업을 배치하지 못해 이 작업도 배치하지 않았습니다.")
                 continue
@@ -85,9 +119,14 @@ def schedule_tasks(
                 blocked = True
                 continue
 
+            latest = _latest_days(ordered[k:], earliest, last_day, used, weekday_minutes)
+            # 이 작업을 '마지막 가능일' 이전에 놓으면, 뒤 작업들은 역산할 때 채운 자리(그날 이후)에 그대로 들어간다.
+            # 그래서 다 넣을 수 있었던 작업을 균형 배치 때문에 놓치는 일이 없다.
+            limit = latest[0] if latest is not None else last_day
+
             best: Optional[date] = None
             best_load: Optional[Fraction] = None
-            for day in _days(earliest, last_day):
+            for day in _days(earliest, limit):
                 cap = capacity(day)
                 after = used.get(day, 0) + task.est_minutes
                 if cap == 0 or after > cap:
@@ -95,6 +134,11 @@ def schedule_tasks(
                 # '놓은 뒤의 부담'으로 비교한다. 놓기 전 부담으로 비교하면 빈 평일(60분)과
                 # 빈 주말(180분)이 둘 다 0이라 평일이 먼저 꽉 차 버린다.
                 # Fraction을 쓰는 이유: 소수 계산 오차로 동률 판정이 흔들리지 않게 하려고.
+                if latest is None:
+                    # 어떻게 해도 다 못 넣는 경우다. 부담을 고르게 하기보다 최대한 많이 넣는 게 낫다.
+                    # 들어가는 가장 이른 날에 놓아야 뒤 작업이 쓸 날이 가장 많이 남는다.
+                    best = day
+                    break
                 load = Fraction(after, cap)
                 if best_load is None or load < best_load:  # 동률이면 먼저 본(이른) 날이 남는다.
                     best, best_load = day, load
