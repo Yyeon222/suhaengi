@@ -116,7 +116,8 @@ def show_login() -> None:
 
 def show_account_sidebar(user) -> None:
     with st.sidebar:
-        st.markdown(f"**{user.username}** · 고{user.grade}")
+        st.markdown(f"**{user.username}**")
+        st.caption(f"고{user.grade}")
         with st.expander("프로필 수정"):
             with st.form("profile_form"):
                 grade = st.selectbox("학년", [1, 2, 3], index=user.grade - 1, format_func=lambda g: f"고{g}")
@@ -145,32 +146,32 @@ def show_handout_heading(h) -> None:
     days_left = (parse_due_date(h.due_date) - today).days
     st.markdown(f"#### {h.title}")
     st.caption(h.subject)
-    # 숫자를 코드 표시로 감싸면 config.toml의 codeFont(숫자용 글꼴)로 보인다. 쉼표가 붙으면 어색해서 문장을 나눴다.
-    points = f" 총점은 `{h.total_points:g}점`이에요." if h.total_points is not None else ""
-    st.markdown(f"마감까지 `{days_left}일` 남았어요.{points}")
+    points = f" 총점은 **{h.total_points:g}점**이에요." if h.total_points is not None else ""
+    st.markdown(f"마감까지 **{days_left}일** 남았어요.{points}")
 
 
 def show_rubric_map(h) -> None:
     """배점 지도: 채점 기준을 배점 크기 막대로 보여준다. 화면에서 유일하게 강하게 강조하는 곳이다.
 
-    막대 길이는 ProgressColumn이 (배점 ÷ max_value)로 그려 주므로 비율을 따로 계산하지 않는다.
-    max_value를 총점이 아니라 '채점 항목 배점의 합'으로 둔 이유: 둘이 다를 때(rubric_points_warning) 막대가 100%를 넘지 않게.
+    학생이 채점 기준표에 형광펜을 긋는 모습을 옮겼다. 가장 배점 큰 기준만 형광펜 노랑, 나머지는 옅은 남색.
+    색을 칸별로 다르게 칠하려고 값을 두 열로 나눈다: 한 열에는 1등 기준 배점만, 다른 열에는 나머지 배점만 넣고 쌓으면
+    막대마다 한 열만 값이 있어서 결국 막대 하나에 색 하나가 된다.
     """
     scored = sorted((item for item in h.rubric if item.points), key=lambda item: item.points, reverse=True)
     if not scored:
         return
     top = scored[0]
-    st.markdown(f"가장 큰 건 :yellow-background[**{top.criterion} {top.points:g}점**]이에요. 여기부터 챙기세요.")
-    st.dataframe(
-        pd.DataFrame({"criterion": [i.criterion for i in scored], "points": [i.points for i in scored]}),
-        column_config={
-            # 열 너비를 고정하지 않는다: 고정하면 휴대폰 폭에서 막대 끝 점수가 잘린다.
-            "criterion": "채점 기준",
-            "points": st.column_config.ProgressColumn(
-                "배점", min_value=0, max_value=sum(i.points for i in scored), format="%g점"
-            ),
-        },
-        hide_index=True,
+    st.markdown(f"가장 큰 건 **{top.criterion}**({top.points:g}점)이에요. 여기부터 챙기세요.")
+    chart = pd.DataFrame({
+        "채점 기준": [i.criterion for i in scored],
+        "가장 큰 배점": [i.points if n == 0 else 0 for n, i in enumerate(scored)],
+        "배점": [0 if n == 0 else i.points for n, i in enumerate(scored)],
+    })
+    st.bar_chart(
+        chart, x="채점 기준", y=["가장 큰 배점", "배점"], color=["#FFE45C", "#9DB0E6"],
+        horizontal=True, sort=False, stack=True, x_label="", y_label="점",
+        # 막대 수에 맞춰 높이를 정한다. 기본 높이로 두면 기준이 2개여도 막대가 뚱뚱해진다.
+        height=48 * len(scored) + 70,
     )
 
 
@@ -208,16 +209,12 @@ def run_ai_call(call, failure_message: str, log_label: str):
 
 
 st.title("수행이")
-st.caption("채점 기준을 읽고, 어디에 힘을 쓸지 짚어 주는 수행평가 코치예요.")
+st.markdown("안내문 PDF를 올리면 채점 기준을 읽고, 마감까지 할 일을 날짜별로 나눠 드려요.")
 
 if st.session_state["user"] is None:
     show_login()
     st.stop()  # 로그인 전에는 아래 화면을 그리지 않는다.
 show_account_sidebar(st.session_state["user"])
-st.info(
-    "이름·학번 등 개인정보는 지우고 올려주세요. 무료 AI 서비스를 사용하므로 입력 내용이 서비스 개선에 쓰일 수 있습니다.",
-    icon=":material/shield_person:",
-)
 # 남은 일수 계산과 4단계 배치가 같은 '오늘'을 쓰도록 한 번만 구한다.
 today = datetime.now(KST).date()
 
@@ -229,11 +226,17 @@ if st.session_state["flash_warning"]:
     st.session_state["flash_warning"] = None
 
 # ---------------- 1. 업로드와 분석 ----------------
-st.header("1. 안내문 올리기")
+# 단계 제목에 번호를 붙이지 않는다: 확정하면 2단계가 사라져 '1, 3, 4'로 보였기 때문.
+st.subheader("안내문 올리기")
 remaining = remaining_analyses(st.session_state["analysis_count"])
-st.markdown(f"남은 분석 횟수 `{remaining} / {MAX_ANALYSES_PER_SESSION}`")
 
 uploaded = st.file_uploader("수행평가 안내문 PDF", type=["pdf"])
+# 개인정보 안내는 화면 맨 위 파란 상자 대신, 실제로 파일을 고르는 자리 바로 아래에 둔다. 읽어야 할 순간에 보이게.
+st.caption(
+    ":material/shield_person: 이름·학번 등 개인정보는 지우고 올려주세요. "
+    "무료 AI 서비스를 사용하므로 입력 내용이 서비스 개선에 쓰일 수 있습니다."
+)
+st.caption(f"이번 접속에서 남은 분석 {remaining}번 (최대 {MAX_ANALYSES_PER_SESSION}번)")
 upload_error = check_upload_size(uploaded.size) if uploaded else None
 # 크기가 괜찮을 때만 내용을 확인한다. (진짜 PDF인지 = 맨 앞 바이트 검사)
 if uploaded and upload_error is None:
@@ -265,7 +268,7 @@ if st.session_state["flash_error"]:
 # ---------------- 2. 확인·수정과 확정 ----------------
 draft = st.session_state["draft"]
 if draft is not None:
-    st.header("2. 추출 결과 확인하기")
+    st.subheader("읽은 내용 확인")
     st.write("AI는 틀릴 수 있습니다. 원문과 비교해서 고친 뒤 **확정**을 눌러주세요.")
     if draft.uncertain_fields:
         st.warning("표시된 항목은 AI가 확신하지 못한 값이에요. 꼭 원문과 비교해 주세요.", icon=":material/priority_high:")
@@ -345,12 +348,15 @@ if draft is not None:
 
 # ---------------- 3. 확정된 목록과 준비 작업 ----------------
 if st.session_state["handouts"]:
-    st.header("3. 준비 작업 만들기")
+    st.subheader("할 일 나누기")
     st.write("채점 기준마다 해야 할 일을 AI가 나눠 줍니다. 시간과 내용을 고친 뒤 **작업 확정**을 눌러주세요.")
 
     # 확정 목록은 추가만 되고 지워지지 않으므로, 목록 안의 위치(i)를 수행평가 번호로 쓴다.
     for i, h in enumerate(st.session_state["handouts"]):
-        with st.container(border=True):
+        # 똑같은 테두리 카드를 늘어놓지 않고, 수행평가 사이에만 선을 긋는다.
+        if i > 0:
+            st.divider()
+        with st.container():
             show_handout_heading(h)
             show_rubric_map(h)
 
@@ -425,7 +431,7 @@ if st.session_state["handouts"]:
 # ---------------- 4. 일정 배치 ----------------
 task_lists = st.session_state["task_lists"]
 if task_lists:
-    st.header("4. 준비 일정")
+    st.subheader("날짜별 계획")
     st.write("요일별로 수행평가 준비에 쓸 수 있는 시간입니다. 마감이 가까운 작업부터 덜 바쁜 날에 나눠 놓습니다.")
     st.caption("프로필의 공부 시간으로 채웠어요. 여기서 바꾸면 이번 계획에만 쓰이고, 계속 쓰려면 왼쪽 '프로필 수정'에서 저장하세요.")
 
@@ -474,6 +480,6 @@ if task_lists:
         used = sum(it.task.est_minutes for it in items)
         # 80% 이상인 날만 빨간 펜으로 짚어 준다. 경고 색을 한 화면에 몇 군데로 줄이기 위해 기준을 높게 잡았다.
         tight = " :red[빠듯해요]" if loads[day] >= 0.8 else ""
-        st.markdown(f"**{day_label(day)}** `{used}분`{tight}")
+        st.markdown(f"**{day_label(day)}** {used}분{tight}")
         for it in items:
-            st.markdown(f"- {it.task.title} `{it.task.est_minutes}분` :gray[{it.handout_title}]")
+            st.markdown(f"- {it.task.title} ({it.task.est_minutes}분) :gray[{it.handout_title}]")
