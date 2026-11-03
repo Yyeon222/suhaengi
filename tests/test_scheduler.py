@@ -3,6 +3,7 @@ from datetime import date
 
 import pytest
 
+from core.evaluation import make_scenarios, schedule_by_deadline
 from core.scheduler import daily_load, day_label, items_by_day, schedule_tasks
 from core.schemas import Handout, PrepTask
 
@@ -166,6 +167,32 @@ def test_items_are_sorted_by_day():
 def test_rejects_bad_weekday_minutes(bad):
     with pytest.raises(ValueError):
         schedule_tasks([], MON, bad)
+
+
+def test_leaves_room_for_later_tasks():
+    # 평일 60분·주말 180분, 60분 작업 5개, 일요일까지 가능.
+    # 역산 전에는 1번이 토(부담 1/3), 2~4번이 일요일로 몰리고 5번은 실패했다.
+    # 역산하면 2번의 마지막 가능일이 토요일로 당겨져 토 2개·일 3개로 모두 들어간다.
+    weekday_minutes = [60, 60, 60, 60, 60, 180, 180]
+    result = schedule_tasks([(make_handout("A", "2026-11-09"), tasks(60, 60, 60, 60, 60))], MON, weekday_minutes)
+    assert result.unscheduled == []
+    assert days_of(result, 0) == [SAT, SAT, SUN, SUN, SUN]
+
+
+def test_impossible_chain_places_as_many_as_baseline():
+    # 120분 작업은 하루 100분에 못 들어가므로 다 넣을 방법이 없다. 이때는 가장 이른 날부터 채운다.
+    result = schedule_tasks([(make_handout("A", "2026-11-05"), tasks(50, 50, 120))], MON, every_day(100))
+    assert days_of(result, 0) == [MON, MON]
+    assert [u.task.order for u in result.unscheduled] == [3]
+
+
+def test_single_handout_never_fails_more_than_baseline():
+    # 수행평가 하나만 놓고 보면, 역산 덕분에 균형 배치가 단순 배치보다 더 많이 실패하는 일은 없어야 한다.
+    for scenario in make_scenarios(seed=0, count=100):
+        for pair in scenario.assignments:
+            balanced = schedule_tasks([pair], scenario.start, scenario.weekday_minutes)
+            baseline = schedule_by_deadline([pair], scenario.start, scenario.weekday_minutes)
+            assert len(balanced.unscheduled) <= len(baseline.unscheduled)
 
 
 def test_daily_load():
