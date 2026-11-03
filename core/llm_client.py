@@ -5,6 +5,7 @@
 
 무료 한도를 아끼기 위해 세 가지를 한다.
 1. 같은 PDF + 같은 프롬프트면 .cache/ 의 저장된 결과를 재사용한다.
+   단, 배포 서버에서는 설정 RESULT_CACHE="off"로 끈다. (분석 결과를 서버에 영구 저장하지 않는다는 원칙)
 2. 한도 초과·서버 혼잡처럼 기다리면 풀리는 오류만 간격을 늘려가며 재시도한다.
    요청 자체가 잘못된 오류(400, 404 등)는 다시 보내도 같으므로 바로 실패시킨다.
 3. 호출마다 토큰 사용량을 .cache/usage.jsonl 에 기록한다. (비용·한도 측정용)
@@ -124,6 +125,24 @@ def _get_api_key() -> str:
         raise ApiKeyError("GEMINI_API_KEY가 설정되지 않았습니다. .streamlit/secrets.toml 또는 환경 변수를 확인하세요.")
 
 
+def _result_cache_enabled() -> bool:
+    """결과 캐시(.cache/*.json)를 쓸지 정한다. 키 읽기와 같은 순서(환경 변수 → secrets)로 RESULT_CACHE를 본다.
+
+    로컬 개발·평가 스크립트에서는 같은 PDF를 여러 번 돌리므로 켜 두어 무료 한도를 아낀다.
+    배포 서버에서는 친구들이 올린 안내문의 분석 결과가 파일로 남으면 안 되므로 "off"로 끈다. (2026-11-04)
+    설정이 없으면 켜진 것으로 본다. 개발 환경의 동작을 바꾸지 않으려는 것이다.
+    """
+    value = os.environ.get("RESULT_CACHE")
+    if value is None:
+        try:
+            import streamlit as st
+
+            value = st.secrets.get("RESULT_CACHE")
+        except Exception:
+            value = None
+    return value is None or str(value).strip().lower() != "off"
+
+
 def _log_usage(model: str, response) -> None:
     """토큰 사용량을 기록한다. 정확도 보고서의 '비용' 근거로 쓴다."""
     usage = getattr(response, "usage_metadata", None)
@@ -187,7 +206,8 @@ def _call_model(
 
     추출(extract_handout)과 분해(decompose_handout)가 같은 규칙을 쓰도록 공통 부분을 모았다.
     """
-    if cache_file.exists():
+    use_cache = _result_cache_enabled()
+    if use_cache and cache_file.exists():
         return schema.model_validate_json(cache_file.read_text(encoding="utf-8"))
 
     client, config, contents = _prepare_request(schema, prompt, pdf_bytes, thinking_level, timeout_ms)
@@ -197,9 +217,11 @@ def _call_model(
         try:
             response = client.models.generate_content(model=model, contents=contents, config=config)
             result = schema.model_validate_json(response.text)  # 스키마에 안 맞으면 여기서 오류
+            # 사용량 기록에는 시간·모델·토큰 수만 있고 안내문 내용이 없어서 캐시를 꺼도 남긴다. (비용 보고 근거)
             _log_usage(model, response)
-            CACHE_DIR.mkdir(exist_ok=True)
-            cache_file.write_text(result.model_dump_json(), encoding="utf-8")
+            if use_cache:
+                CACHE_DIR.mkdir(exist_ok=True)
+                cache_file.write_text(result.model_dump_json(), encoding="utf-8")
             return result
         except Exception as e:
             last_error = e

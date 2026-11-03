@@ -61,6 +61,8 @@ def fake_client(monkeypatch, tmp_path):
     monkeypatch.setattr(llm_client, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(llm_client.time, "sleep", lambda seconds: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    # 로컬 secrets.toml 내용과 상관없이 캐시가 켜진 상태에서 시작한다. 끄는 테스트는 직접 바꾼다.
+    monkeypatch.setenv("RESULT_CACHE", "on")
     state = {"calls": 0, "error": None, "text": None, "contents": None, "config": None}
 
     class FakeResponse:
@@ -206,6 +208,36 @@ def test_decompose_uses_cache_even_if_due_date_changes(fake_client):
     llm_client.decompose_handout(make_confirmed_handout("2026-11-20"))
     llm_client.decompose_handout(make_confirmed_handout("2026-11-25"))
     assert fake_client["calls"] == 1
+
+
+def test_cache_off_writes_no_result_file_and_calls_again(fake_client, monkeypatch, tmp_path):
+    # 배포 서버 설정. 같은 PDF여도 결과를 파일로 남기지 않고, 매번 새로 부른다.
+    monkeypatch.setenv("RESULT_CACHE", "off")
+    fake_client["text"] = make_confirmed_handout().model_dump_json()
+    llm_client.extract_handout(b"%PDF-fake")
+    llm_client.extract_handout(b"%PDF-fake")
+    assert fake_client["calls"] == 2
+    assert not list(tmp_path.glob("*.json"))
+
+
+def test_cache_off_ignores_result_saved_earlier(fake_client, monkeypatch):
+    # 개발 중 남은 캐시 파일이 있어도, 끈 상태에서는 읽지 않는다.
+    fake_client["text"] = make_confirmed_handout().model_dump_json()
+    llm_client.extract_handout(b"%PDF-fake")
+    monkeypatch.setenv("RESULT_CACHE", "off")
+    llm_client.extract_handout(b"%PDF-fake")
+    assert fake_client["calls"] == 2
+
+
+def test_cache_on_by_default_reuses_result(fake_client, monkeypatch, tmp_path):
+    monkeypatch.delenv("RESULT_CACHE")
+    # secrets.toml에서도 못 읽는 상황을 만든다. (로컬 파일 내용에 테스트가 좌우되지 않게)
+    monkeypatch.setattr("streamlit.secrets", {}, raising=False)
+    fake_client["text"] = make_confirmed_handout().model_dump_json()
+    llm_client.extract_handout(b"%PDF-fake")
+    llm_client.extract_handout(b"%PDF-fake")
+    assert fake_client["calls"] == 1
+    assert list(tmp_path.glob("*.json"))
 
 
 def test_decompose_prompt_marks_handout_as_data():

@@ -2,34 +2,128 @@
 
 수행이는 수행평가 안내문 PDF를 올리면 마감일, 배점, 채점 기준을 읽어내고, 기준에서 역산한 준비 계획을 날짜별로 짜주는 AI 에이전트입니다. 결과물을 대신 써주지 않고, 학생이 스스로 준비하도록 돕는 코치 역할만 합니다.
 
-자세한 내용은 [docs/PLAN.md](docs/PLAN.md)를 보세요.
+자세한 기획은 [docs/PLAN.md](docs/PLAN.md)를 보세요.
 
-## 실행
+## 어떻게 동작하나
+
+```
+안내문 PDF 업로드
+ → ① 추출: 마감일·배점·채점 기준을 JSON으로 구조화           (AI)
+ → ② 확인: 학생이 추출 결과를 검토·수정하고 확정              (사람)
+ → ③ 분해: 채점 기준마다 준비 작업과 예상 시간 생성            (AI)
+ → ④ 배치: 요일별 공부 시간 안에서 날짜별로 작업 배치          (직접 만든 알고리즘)
+```
+
+- AI는 읽고 나누는 일만 하고, 날짜 배치는 `core/scheduler.py`의 순수 파이썬 함수가 합니다. 같은 입력이면 항상 같은 일정이 나오고, pytest로 검증합니다.
+- 마감일과 배점은 학생이 확정해야 다음 단계로 넘어갑니다. AI 추출은 틀릴 수 있기 때문입니다.
+- 마감 전에 다 넣을 수 없는 작업은 조용히 넘기지 않고 "배치 불가"로 알려줍니다.
+
+## 로컬에서 실행
 
 ```bash
 pip install -r requirements.txt
-cp secrets.toml.example .streamlit/secrets.toml   # 키 입력
-python -m pytest                                  # 테스트
-streamlit run app.py                              # 앱 실행 (app.py는 개발 중)
+cp secrets.toml.example .streamlit/secrets.toml   # 키 입력. 로컬에서는 RESULT_CACHE 줄을 "on"으로 바꿔도 된다
+python -m pytest                                  # 테스트 (실제 AI·DB는 부르지 않음)
+streamlit run app.py                              # 앱 실행
 ```
+
+평가 스크립트:
+
+```bash
+python -m scripts.evaluate simulate    # 마감순 vs 균형 배치 시뮬레이션 (AI 안 씀)
+python -m scripts.evaluate accuracy    # data/samples/X.pdf 추출 결과를 data/labels/X.json과 비교 (AI 씀)
+```
+
+## 배포 (Streamlit Community Cloud)
+
+1. GitHub에 push한다. `.streamlit/secrets.toml`, `.env`, `.cache/`, `data/samples/`는 `.gitignore`로 올라가지 않는다.
+2. share.streamlit.io에서 저장소 `Yyeon222/suhaengi`, 브랜치 `main`, 파일 `app.py`를 고른다.
+3. Advanced settings에서 Python 버전을 고른다. `requirements.txt`는 Python 3.14에서 확인한 버전으로 고정돼 있다. 3.14가 없으면 고를 수 있는 가장 높은 버전으로 하고, 배포 후 앱이 정상 동작하는지 확인한다.
+4. 같은 화면의 Secrets 칸에 아래 4개를 넣는다. 값은 로컬 `secrets.toml`과 같고, **`RESULT_CACHE`만 반드시 `"off"`** 로 둔다.
+
+| 이름 | 설명 |
+|---|---|
+| `GEMINI_API_KEY` | Google AI Studio에서 받은 키 |
+| `SUPABASE_URL` | Supabase 프로젝트 주소 |
+| `SUPABASE_SECRET_KEY` | Supabase secret 키 (`sb_secret_…`). 서버에서만 쓴다 |
+| `RESULT_CACHE` | `"off"`. 분석 결과를 서버 파일로 남기지 않는다 |
+
+5. 저장소가 비공개(private)이면 Streamlit이 GitHub 접근 권한을 요청한다. 앱 공개 범위는 앱 설정의 Sharing에서 정한다.
+
+### 회원 DB 표 만들기 (Supabase SQL Editor)
+
+```sql
+create table public.users (
+  username        text primary key,
+  password_hash   text not null,
+  grade           int  not null check (grade between 1 and 3),
+  weekday_minutes int[] not null check (array_length(weekday_minutes, 1) = 7)
+);
+alter table public.users enable row level security;   -- 정책을 만들지 않아 공개 키로는 아무것도 못 읽는다
+grant select, insert, update on public.users to service_role;
+```
+
+> 마지막 `grant` 줄을 빠뜨리면 secret 키로도 403(42501) 오류가 난다. SQL로 만든 표에는 권한이 자동으로 붙지 않기 때문이다. (2026-11-03에 실제로 겪음)
 
 ## 구조
 
 ```
-app.py                 Streamlit 화면 (개발 예정)
-core/schemas.py        데이터 구조 (AI 출력 형식)
-core/llm_client.py     AI 호출 (이 파일만 고치면 모델 교체 가능)
-core/scheduler.py      일정 배치 알고리즘 (개발 예정)
+app.py                 Streamlit 화면 (배치와 Streamlit 호출만)
+core/schemas.py        데이터 구조의 단일 출처 (AI 출력 형식, 회원 프로필)
+core/llm_client.py     AI 호출. 이 파일만 고치면 모델을 바꿀 수 있다
+core/handout_form.py   추출 결과 확인·수정 폼 검증
+core/tasks.py          준비 작업(분해 결과) 검증
+core/scheduler.py      일정 배치 알고리즘 (AI 안 씀)
+core/evaluation.py     정확도 비교·시뮬레이션 계산
+core/auth.py           비밀번호 해시·검사 (순수 함수, scrypt + 솔트)
+core/user_store.py     회원 DB(Supabase) 호출
+scripts/evaluate.py    평가 실행 스크립트
+scripts/diagnose_llm.py  AI 응답 속도 진단
 tests/                 테스트
 data/samples/          안내문 샘플 PDF (GitHub에 올리지 않음)
 data/labels/           샘플별 정답 JSON (정확도 측정용)
-docs/                  기획서, AI 활용 기록
+docs/                  기획서, 디자인 메모, AI 활용 기록
 ```
+
+## 개인정보와 무료 한도
+
+- 저장하는 것은 아이디, 비밀번호 해시, 학년, 요일별 공부 시간뿐이다. 비밀번호 원문, 업로드한 PDF, 분석 결과는 저장하지 않는다.
+- 분석 결과는 브라우저 세션에만 있고, 탭을 닫으면 사라진다. 배포 서버에서는 `RESULT_CACHE = "off"`로 결과 파일 캐시를 끈다.
+- 업로드 전에 이름·학번을 지우라는 안내를 화면에 둔다. 무료 AI 서비스라 입력 내용이 서비스 개선에 쓰일 수 있다는 점도 함께 알린다.
+- 무료 한도를 지키려고 세션당 분석 횟수를 5회로 제한하고, 한도 초과·서버 혼잡(429/500/503)만 간격을 늘려 재시도한다. 서버 사정으로 실패한 경우에는 횟수를 차감하지 않는다.
+
+## 평가 결과
+
+### 일정 균형: 마감순 단순 배치 vs 균형 배치(v1)
+
+가상 시나리오 100개(seed=0). "몰리는 날"은 하루 부담 0.8 이상인 날이다.
+
+| 방식 | 평균 최대 부담 | 평균 몰리는 날 수 | 배치 실패 수 |
+|---|---|---|---|
+| 마감순 단순 배치 | 0.97 | 3.20 | 61 |
+| 균형 배치(v1) | 0.85 | 1.17 | 165 |
+
+- 최대 부담은 균형 배치가 65개 시나리오에서 더 낮았다(같음 3, 높음 32). 몰리는 날 수는 89개에서 더 적었다.
+- **하지만 배치 실패는 균형 배치가 더 많았다.** 원인: 주말은 가용 시간이 커서 같은 작업을 넣어도 부담 비율이 낮다. 그래서 첫 작업이 주말로 밀리고, 작업 순서(order)를 지켜야 하는 뒤 작업들이 마감 직전에 몰려 들어갈 자리가 없어진다. "부담이 가장 낮은 날"만 보는 규칙이 "남은 날짜가 충분한가"를 고려하지 않기 때문이다.
+- 기능 동결(11/07)이 가까워 스케줄러는 고치지 않고, 이 분석을 결과로 남긴다. 개선 방향: 뒤에 남은 작업량을 계산해 앞 작업을 너무 늦게 두지 않는 제약 추가.
+
+### 추출 정확도
+
+측정 예정. `data/labels/`에 정답 JSON을 만든 뒤 `python -m scripts.evaluate accuracy`로 마감일·배점 일치율과 채점 항목 누락률을 잰다. (목표: 마감일 95%, 배점 90%, 누락률 10% 이하)
+
+## 한계
+
+- 새로고침하면 로그아웃되고, 세션당 분석 횟수 제한도 새로고침으로 초기화된다.
+- 비밀번호 찾기가 없고, 로그인 시도 횟수 제한이 없다.
+- 균형 배치(v1)는 위 평가처럼 마감 직전 배치 실패가 마감순보다 많다.
+- 무료 티어 모델(`gemini-3.5-flash-lite`)을 쓴다. 혼잡한 시간에는 응답이 늦거나 실패할 수 있다.
 
 ## 개발 상태
 
 - [x] 기획서, 스키마, AI 호출 코드
 - [x] 업로드·추출·확인 화면
 - [x] 준비 작업 분해
-- [x] 스케줄러
-- [ ] 정확도 측정과 사용자 테스트
+- [x] 스케줄러 v1 + 테스트
+- [x] 로그인·회원가입 (학년, 요일별 공부 시간)
+- [ ] 평가: 시뮬레이션 완료, 추출 정확도 측정 예정
+- [ ] 배포와 사용자 테스트(11/05)
