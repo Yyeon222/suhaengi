@@ -3,6 +3,8 @@ from datetime import date
 
 from core.evaluation import (
     compare_handout,
+    label_errors,
+    label_warnings,
     make_scenarios,
     match_rubric,
     normalize_name,
@@ -120,6 +122,50 @@ def test_summarize_empty_gives_none_not_zero():
     summary = summarize([])
     assert summary["due_accuracy"] is None
     assert summary["missing_rate"] is None
+
+
+# ---------------------------------------------------------------- 정답 라벨 점검
+
+
+def test_good_label_has_no_errors_or_warnings():
+    label = make_handout(due="2026-11-05", total=10, rubric=[item("내용", 6), item("형식", 4)])
+    assert label_errors(label) == []
+    assert label_warnings(label) == []
+
+
+def test_null_due_date_is_not_an_error():
+    # 안내문에 마감일이 없으면 null이 정답이다.
+    assert label_errors(make_handout(due=None, rubric=[item("내용")])) == []
+
+
+def test_due_date_must_be_exact_yyyy_mm_dd():
+    # '20261105'는 Python 3.11+의 fromisoformat이 받아 주지만, 비교는 글자 그대로라 오답이 된다.
+    for bad in ["2026-11-5", "2026.11.05", "20261105", "2026-11-31"]:
+        errors = label_errors(make_handout(due=bad, rubric=[item("내용")]))
+        assert len(errors) == 1 and "마감일" in errors[0], bad
+
+
+def test_blank_and_duplicate_criterion_are_errors():
+    label = make_handout(due="2026-11-05", rubric=[item("내용 구성"), item(" "), item("내용구성")])
+    errors = label_errors(label)
+    assert len(errors) == 2
+    assert "2번" in errors[0] and "비어" in errors[0]
+    assert "3번" in errors[1] and "같습니다" in errors[1]
+
+
+def test_negative_points_are_errors():
+    label = make_handout(due="2026-11-05", total=-1, rubric=[item("내용", -5)])
+    assert len(label_errors(label)) == 2
+
+
+def test_points_sum_mismatch_and_empty_rubric_are_warnings_only():
+    mismatch = make_handout(due="2026-11-05", total=30, rubric=[item("내용", 10)])
+    assert label_errors(mismatch) == []
+    assert len(label_warnings(mismatch)) == 1
+
+    empty = make_handout(due="2026-11-05")
+    assert label_errors(empty) == []
+    assert "비어" in label_warnings(empty)[0]
 
 
 # ---------------------------------------------------------------- 마감순 단순 배치
