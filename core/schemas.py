@@ -78,6 +78,17 @@ class Schedule(BaseModel):
     unscheduled: list[UnscheduledTask]
 
 
+class CalendarEvent(BaseModel):
+    """캘린더에 넣을 종일 일정 한 개. .ics 파일과 Google Calendar API가 같은 목록을 쓰게 하려고 둔다."""
+
+    # 같은 작업이면 다시 보내도 같은 값이 나온다. 그래서 두 번 보내도 일정이 겹치지 않고 고쳐진다.
+    # Google Calendar의 일정 ID 규칙(0-9, a-v 문자, 5~1024자)에 맞게 16진수만 쓴다.
+    event_id: str
+    day: date
+    summary: str
+    description: str
+
+
 # ---- 회원 프로필. AI에 넘기지 않는다. 회원 DB(core/user_store.py)와 화면이 이 구조만 믿고 동작한다.
 
 

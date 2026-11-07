@@ -4,7 +4,9 @@
 값 검사와 변환은 core/handout_form.py, core/tasks.py, 날짜 배치는 core/scheduler.py의 함수가 하고,
 AI 호출은 core/llm_client.py가 한다. 회원가입·로그인 규칙은 core/auth.py, 회원 DB는 core/user_store.py가 맡는다.
 """
+import secrets
 import sys
+import time
 import traceback
 from datetime import datetime, timedelta, timezone
 
@@ -12,6 +14,8 @@ import pandas as pd
 import streamlit as st
 
 from core.auth import AuthError, log_in, sign_up, update_profile
+from core.calendar_client import CalendarAuthError, CalendarError, GoogleCalendarClient, TokenHandoff, make_pkce
+from core.calendar_export import plan_events, schedule_to_ics
 from core.handout_form import (
     MAX_ANALYSES_PER_SESSION,
     HandoutFormError,
@@ -51,6 +55,9 @@ st.session_state.setdefault("task_drafts", {})     # 수행평가 번호 → 확
 st.session_state.setdefault("task_lists", {})      # 수행평가 번호 → 확정된 준비 작업 목록
 st.session_state.setdefault("task_draft_id", 0)    # 새 작업 결과가 오면 표를 새로 그리기 위한 번호
 st.session_state.setdefault("user", None)          # 로그인한 학생의 UserProfile (비밀번호 해시는 담지 않음)
+st.session_state.setdefault("calendar_state", None)  # 구글 캘린더 연결을 시작할 때 만든 무작위 이름표
+st.session_state.setdefault("calendar_token", None)  # 구글 캘린더 access token. DB에 저장하지 않고 여기에만 둔다
+st.session_state.setdefault("calendar_auth_url", None)  # 새 탭에서 열 구글 로그인 주소
 
 DB_ERROR = "회원 정보를 불러오거나 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
 
@@ -59,6 +66,94 @@ DB_ERROR = "회원 정보를 불러오거나 저장하지 못했습니다. 잠�
 def get_user_store() -> SupabaseUserStore:
     # 연결 객체를 매 실행마다 새로 만들지 않고 서버에서 하나를 같이 쓴다. (설정이 없으면 예외가 나고 캐시되지 않음)
     return SupabaseUserStore.from_settings()
+
+
+@st.cache_resource
+def get_token_handoff() -> TokenHandoff:
+    # 모든 접속자가 같은 보관함 하나를 쓴다. 그래야 새 탭(콜백)이 맡긴 토큰을 원래 탭이 꺼낼 수 있다.
+    return TokenHandoff()
+
+
+def get_calendar_client() -> GoogleCalendarClient | None:
+    """구글 설정이 없으면 None. 그때는 캘린더 연결 버튼을 숨기고 .ics 파일만 보여준다."""
+    try:
+        return GoogleCalendarClient.from_settings()
+    except CalendarError:
+        return None
+
+
+def handle_calendar_callback() -> None:
+    """구글 로그인을 마친 '새 탭'이 여기로 돌아온다. 토큰을 받아 보관함에 맡기고 이 탭은 닫으라고 안내한다.
+
+    이 탭은 수행이 로그인 전이라서, 로그인 화면보다 먼저 처리하고 멈춘다.
+    """
+    params = st.query_params
+    state = params.get("state")
+    code = params.get("code")
+    st.query_params.clear()  # 주소창에 코드가 남지 않게 지운다.
+    handoff = get_token_handoff()
+    verifier = handoff.pop_verifier(state, time.time()) if state else None
+    client = get_calendar_client()
+    if code is None or verifier is None or client is None:
+        # 학생이 동의 화면에서 취소했거나(error=access_denied), 너무 오래 걸려 대기가 지워진 경우.
+        st.warning("구글 캘린더 연결이 취소되었거나 시간이 지났습니다. 원래 탭에서 다시 시도해 주세요.")
+        st.stop()
+    try:
+        token = client.exchange_code(code, verifier)
+    except CalendarError as e:
+        st.error("구글 캘린더 연결에 실패했습니다. 원래 탭에서 다시 시도해 주세요.")
+        print(f"[캘린더] {e}", file=sys.stderr)
+        st.stop()
+    handoff.finish(state, token, time.time())
+    st.success("구글 캘린더가 연결됐어요. 이 탭을 닫고, 원래 탭에서 '연결 확인'을 눌러 주세요.")
+    st.stop()
+
+
+def show_calendar_export(events) -> None:
+    """구글 캘린더 연결과 보내기. 연결 → (새 탭에서 로그인) → 연결 확인 → 보내기 순서로 버튼이 바뀐다."""
+    client = get_calendar_client()
+    if client is None:
+        return
+    token = st.session_state["calendar_token"]
+    if token is None:
+        state = st.session_state["calendar_state"]
+        if state is None:
+            if st.button("구글 캘린더 연결하기"):
+                state = secrets.token_urlsafe(32)
+                verifier, challenge = make_pkce()
+                get_token_handoff().start(state, verifier, time.time())
+                # verifier는 보관함에만 두고, 세션에는 이름표(state)와 로그인 주소만 남긴다.
+                st.session_state["calendar_state"] = state
+                st.session_state["calendar_auth_url"] = client.auth_url(state, challenge)
+                st.rerun()
+            st.caption("'수행이' 캘린더를 새로 만들어 그 안에만 일정을 넣어요. 다른 일정은 읽지 않습니다.")
+            return
+        # link_button은 새 탭으로 열린다. 이 탭은 그대로 남아서 확정한 안내문이 사라지지 않는다.
+        st.link_button("구글 로그인 창 열기 (새 탭)", st.session_state["calendar_auth_url"])
+        if st.button("연결 확인"):
+            token = get_token_handoff().take(state, time.time())
+            if token is None:
+                st.warning("아직 연결되지 않았어요. 새 탭에서 구글 로그인과 권한 허용을 마쳤는지 확인해 주세요.")
+            else:
+                st.session_state["calendar_token"] = token
+                st.session_state["calendar_state"] = None
+                st.rerun()
+        return
+
+    if st.button(f"구글 캘린더로 일정 {len(events)}개 보내기", type="primary"):
+        try:
+            with st.spinner("구글 캘린더에 넣는 중입니다..."):
+                count = client.export(token, events)
+        except CalendarAuthError as e:
+            # 토큰은 1시간이면 만료된다. 지우고 다시 연결하게 한다.
+            st.session_state["calendar_token"] = None
+            st.warning("구글 캘린더 연결이 만료됐어요. 다시 연결해 주세요.")
+            print(f"[캘린더] {e}", file=sys.stderr)
+        except CalendarError as e:
+            st.error("구글 캘린더에 넣지 못했습니다. 잠시 후 다시 시도해 주세요.")
+            print(f"[캘린더] {e}", file=sys.stderr)
+        else:
+            st.success(f"'수행이' 캘린더에 일정 {count}개를 넣었어요. 다시 보내면 겹치지 않고 고쳐집니다.")
 
 
 def weekday_inputs(key_prefix: str, defaults: list[int]) -> list[int]:
@@ -210,6 +305,10 @@ def run_ai_call(call, failure_message: str, log_label: str):
 
 st.title("수행이")
 st.markdown("안내문 PDF를 올리면 채점 기준을 읽고, 마감까지 할 일을 날짜별로 나눠 드려요.")
+
+# 구글 로그인을 마치고 돌아온 새 탭이면, 수행이 로그인 화면보다 먼저 처리하고 멈춘다.
+if "state" in st.query_params:
+    handle_calendar_callback()
 
 if st.session_state["user"] is None:
     show_login()
@@ -483,3 +582,20 @@ if task_lists:
         st.markdown(f"**{day_label(day)}** {used}분{tight}")
         for it in items:
             st.markdown(f"- {it.task.title} ({it.task.est_minutes}분) :gray[{it.handout_title}]")
+
+    if by_day:
+        st.markdown("**캘린더에 넣기**")
+        events = plan_events(schedule, [h for h, _ in assignments])
+        show_calendar_export(events)
+        # 구글 연결은 등록된 테스트 사용자만 쓸 수 있어서, 누구나 쓸 수 있는 파일도 함께 둔다. 서버에 저장하지 않는다.
+        ics = schedule_to_ics(schedule, [h for h, _ in assignments], datetime.now(timezone.utc))
+        st.download_button(
+            "캘린더 파일(.ics) 받기",
+            data=ics.encode("utf-8"),
+            file_name="suhaengi_plan.ics",
+            mime="text/calendar",
+        )
+        note = "구글 캘린더는 PC 웹의 설정 → 가져오기에서 이 파일을 올리면 됩니다. 알림은 넣지 않았어요."
+        if schedule.unscheduled:
+            note += " 배치하지 못한 작업은 날짜가 없어서 파일에 들어가지 않습니다."
+        st.caption(note)
