@@ -9,6 +9,10 @@
 data/samples/*
 !data/samples/.gitkeep
 
+# 개발용 문서는 로컬에만 둔다. git add . 로 다시 올라가는 일을 막기 위해 무시한다
+/CLAUDE.md
+/docs/
+
 # 파이썬
 __pycache__/
 *.pyc

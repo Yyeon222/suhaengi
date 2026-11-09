@@ -2,8 +2,6 @@
 
 수행이는 수행평가 안내문 PDF를 올리면 마감일, 배점, 채점 기준을 읽어내고, 기준에서 역산한 준비 계획을 날짜별로 짜주는 AI 에이전트입니다. 결과물을 대신 써주지 않고, 학생이 스스로 준비하도록 돕는 코치 역할만 합니다.
 
-자세한 기획은 [docs/PLAN.md](docs/PLAN.md)를 보세요.
-
 ## 어떻게 동작하나
 
 ```
@@ -99,7 +97,6 @@ scripts/diagnose_llm.py  AI 응답 속도 진단
 tests/                 테스트
 data/samples/          안내문 샘플 PDF (GitHub에 올리지 않음)
 data/labels/           샘플별 정답 JSON (정확도 측정용)
-docs/                  기획서, 디자인 메모, 정답 라벨 작성법(LABELING.md), AI 활용 기록
 ```
 
 ## 개인정보와 무료 한도
@@ -131,7 +128,7 @@ docs/                  기획서, 디자인 메모, 정답 라벨 작성법(LABE
 
 ### 추출 정확도
 
-측정 예정. [docs/LABELING.md](docs/LABELING.md) 규칙대로 `data/labels/`에 정답 JSON을 만들고 `check`로 점검한 뒤, `python -m scripts.evaluate accuracy`로 마감일·배점 일치율과 채점 항목 누락률을 잰다. (목표: 마감일 95%, 배점 90%, 누락률 10% 이하)
+측정 예정. `data/labels/`에 정답 JSON을 만들고 `check`로 점검한 뒤, `python -m scripts.evaluate accuracy`로 마감일·배점 일치율과 채점 항목 누락률을 잰다. (목표: 마감일 95%, 배점 90%, 누락률 10% 이하)
 
 ## 한계
 
