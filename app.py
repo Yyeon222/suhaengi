@@ -58,6 +58,8 @@ st.session_state.setdefault("user", None)          # 로그인한 학생의 User
 st.session_state.setdefault("calendar_state", None)  # 구글 캘린더 연결을 시작할 때 만든 무작위 이름표
 st.session_state.setdefault("calendar_token", None)  # 구글 캘린더 access token. DB에 저장하지 않고 여기에만 둔다
 st.session_state.setdefault("calendar_auth_url", None)  # 새 탭에서 열 구글 로그인 주소
+st.session_state.setdefault("privacy_confirmed_file_id", None)  # 개인정보 확인을 마친 파일의 업로드 id
+st.session_state.setdefault("uploader_id", 0)      # 올린 파일을 비울 때 업로더를 새로 그리기 위한 번호
 
 DB_ERROR = "회원 정보를 불러오거나 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
 
@@ -303,6 +305,24 @@ def run_ai_call(call, failure_message: str, log_label: str):
     return None
 
 
+# X·바깥 클릭으로 닫히면 확인도 취소도 아닌 채 '분석하기'만 잠겨 있게 되므로, 버튼으로만 닫게 한다.
+@st.dialog("올리기 전에 확인해 주세요", dismissible=False)
+def confirm_privacy_dialog(file_id: str) -> None:
+    st.markdown(
+        "안내문에 **이름, 학번, 연락처, 선생님 성함** 같은 개인정보가 남아 있지 않나요?\n\n"
+        "이 PDF는 분석을 위해 무료 AI 서비스로 전달되고, 입력 내용이 서비스 개선에 쓰일 수 있습니다."
+    )
+    col_ok, col_cancel = st.columns(2)
+    if col_ok.button("확인했어요", type="primary", width="stretch"):
+        # 파일 이름이 아니라 업로드 id로 기억한다: 같은 이름의 다른 파일도 다시 확인받게 하려고.
+        st.session_state["privacy_confirmed_file_id"] = file_id
+        st.rerun()  # 앱 전체를 다시 실행해야 팝업이 닫힌다
+    if col_cancel.button("다른 파일 올리기", width="stretch"):
+        # Streamlit에는 업로더를 코드로 비우는 기능이 없어서, key를 바꿔 새 위젯으로 만든다.
+        st.session_state["uploader_id"] += 1
+        st.rerun()
+
+
 st.title("수행이")
 st.markdown("안내문 PDF를 올리면 채점 기준을 읽고, 마감까지 할 일을 날짜별로 나눠 드려요.")
 
@@ -329,7 +349,9 @@ if st.session_state["flash_warning"]:
 st.subheader("안내문 올리기")
 remaining = remaining_analyses(st.session_state["analysis_count"])
 
-uploaded = st.file_uploader("수행평가 안내문 PDF", type=["pdf"])
+uploaded = st.file_uploader(
+    "수행평가 안내문 PDF", type=["pdf"], key=f"handout_pdf_{st.session_state['uploader_id']}"
+)
 # 개인정보 안내는 화면 맨 위 파란 상자 대신, 실제로 파일을 고르는 자리 바로 아래에 둔다. 읽어야 할 순간에 보이게.
 st.caption(
     ":material/shield_person: 이름·학번 등 개인정보는 지우고 올려주세요. "
@@ -343,7 +365,12 @@ if uploaded and upload_error is None:
 if upload_error:
     st.error(upload_error)
 
-can_analyze = uploaded is not None and upload_error is None and remaining > 0
+# 확인 전에는 버튼을 잠근다. PDF가 AI로 넘어가는 길은 '분석하기' 하나뿐이라 여기만 막으면 된다.
+privacy_ok = uploaded is not None and st.session_state["privacy_confirmed_file_id"] == uploaded.file_id
+if uploaded and upload_error is None and not privacy_ok:
+    confirm_privacy_dialog(uploaded.file_id)
+
+can_analyze = uploaded is not None and upload_error is None and remaining > 0 and privacy_ok
 if remaining == 0:
     st.warning("이번 세션의 분석 횟수를 모두 사용했습니다.")
 
