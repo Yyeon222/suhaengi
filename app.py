@@ -4,11 +4,13 @@
 값 검사와 변환은 core/handout_form.py, core/tasks.py, 날짜 배치는 core/scheduler.py의 함수가 하고,
 AI 호출은 core/llm_client.py가 한다. 회원가입·로그인 규칙은 core/auth.py, 회원 DB는 core/user_store.py가 맡는다.
 """
+import html
 import secrets
 import sys
 import time
 import traceback
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -35,6 +37,15 @@ from core.user_store import SupabaseUserStore, UserStoreError
 
 # 이모지 대신 Material 아이콘을 쓴다. 운영체제마다 이모지 모양이 달라 화면 인상이 흔들리기 때문. (docs/DESIGN.md)
 st.set_page_config(page_title="수행이", page_icon=":material/edit_note:")
+
+# 화면 스타일은 styles/ 폴더의 CSS 두 개에 있다. 색·글꼴 값은 tokens.css에만, 규칙은 app.css에만 둔다.
+# 파일을 읽어 <style>로 넣는 이유: Streamlit은 로컬 CSS 파일을 직접 연결하는 기능이 없기 때문.
+# st.html은 <style>만 있는 내용을 버려서 st.markdown을 쓴다. 빈 줄이 있으면 마크다운이 HTML 블록을 거기서 끊어
+# 나머지 CSS를 글자로 보여주므로, 빈 줄을 빼고 넣는다. (내용은 우리 파일뿐이라 unsafe_allow_html을 써도 안전하다)
+STYLE_DIR = Path(__file__).parent / "styles"
+_css_lines = [line for name in ("tokens.css", "app.css")
+              for line in (STYLE_DIR / name).read_text(encoding="utf-8").splitlines() if line.strip()]
+st.markdown("<style>\n" + "\n".join(_css_lines) + "\n</style>", unsafe_allow_html=True)
 
 # 배포 서버(Streamlit Cloud)는 UTC 시계라서, 그냥 date.today()를 쓰면 한국 밤 0~9시에 '어제'가 된다.
 # 한국은 서머타임이 없어 +9시간 고정으로 충분하다. (zoneinfo는 Windows에서 tzdata 패키지가 더 필요해서 피함)
@@ -239,12 +250,15 @@ def show_account_sidebar(user) -> None:
 
 
 def show_handout_heading(h) -> None:
-    """수행평가 카드의 머리. 정보를 가운뎃점으로 이어 붙이지 않고, 숫자가 먼저 눈에 들어오게 짧은 문장으로 쓴다."""
+    """수행평가 머리. 이름은 왼쪽, 남은 일수와 총점은 오른쪽에 큰 숫자로 둔다. 숫자가 먼저 눈에 들어오게."""
     days_left = (parse_due_date(h.due_date) - today).days
-    st.markdown(f"#### {h.title}")
-    st.caption(h.subject)
-    points = f" 총점은 **{h.total_points:g}점**이에요." if h.total_points is not None else ""
-    st.markdown(f"마감까지 **{days_left}일** 남았어요.{points}")
+    col_title, col_days, col_points = st.columns([3, 1, 1], vertical_alignment="bottom")
+    with col_title:
+        st.markdown(f"#### {h.title}")
+        st.caption(h.subject)
+    col_days.metric("마감까지", f"{days_left}일")
+    if h.total_points is not None:
+        col_points.metric("총점", f"{h.total_points:g}점")
 
 
 def show_rubric_map(h) -> None:
@@ -265,11 +279,42 @@ def show_rubric_map(h) -> None:
         "배점": [0 if n == 0 else i.points for n, i in enumerate(scored)],
     })
     st.bar_chart(
+        # 색은 styles/tokens.css의 --color-highlight, --color-accent-soft와 같은 값. 차트는 CSS 변수를 읽지 못해 여기 다시 쓴다.
         chart, x="채점 기준", y=["가장 큰 배점", "배점"], color=["#FFE45C", "#9DB0E6"],
         horizontal=True, sort=False, stack=True, x_label="", y_label="점",
         # 막대 수에 맞춰 높이를 정한다. 기본 높이로 두면 기준이 2개여도 막대가 뚱뚱해진다.
         height=48 * len(scored) + 70,
     )
+
+
+def day_ledger_html(by_day, loads, weekday_minutes: list[int]) -> str:
+    """날짜별 장부: 한 줄에 날짜, 그날 할 일, 하루 부담(분과 막대)을 둔다. 모양은 styles/app.css의 .ledger 규칙.
+
+    할 일 제목은 AI가 안내문에서 만든 글이라 믿을 수 없다. html.escape로 태그를 글자로 바꿔서 넣는다.
+    (escape를 빼면 안내문에 숨긴 <script> 같은 글이 화면에서 실행될 수 있다)
+    """
+    rows = []
+    for day, items in by_day.items():
+        used = sum(it.task.est_minutes for it in items)
+        percent = round(loads[day] * 100)
+        # 80% 이상인 날만 빨간 펜으로 짚어 준다. 경고 색을 한 화면에 몇 군데로 줄이기 위해 기준을 높게 잡았다.
+        tight = loads[day] >= 0.8
+        tasks = "".join(
+            f"<li>{html.escape(it.task.title)} <span class='ledger-min'>{it.task.est_minutes}분</span>"
+            f"<span class='ledger-source'>{html.escape(it.handout_title)}</span></li>"
+            for it in items
+        )
+        flag = "<span class='ledger-flag'>빠듯해요</span>" if tight else ""
+        rows.append(
+            f"<li class='ledger-day{' is-tight' if tight else ''}'>"
+            f"<div class='ledger-date'>{day_label(day)}</div>"
+            f"<ul class='ledger-tasks'>{tasks}</ul>"
+            f"<div class='ledger-load'><span class='ledger-figure'>{used} / {weekday_minutes[day.weekday()]}분</span>"
+            # 부담이 100%를 넘을 수는 없지만(스케줄러가 막는다), 막대가 칸 밖으로 나가지 않게 한 번 더 자른다.
+            f"<span class='ledger-bar'><span style='width:{min(percent, 100)}%'></span></span>"
+            f"하루 부담 {percent}% {flag}</div></li>"
+        )
+    return f"<ol class='ledger' aria-label='날짜별 계획'>{''.join(rows)}</ol>"
 
 
 def run_ai_call(call, failure_message: str, log_label: str):
@@ -499,7 +544,7 @@ if st.session_state["handouts"]:
                     },
                     hide_index=True,
                 )
-                st.caption(f"작업 {len(confirmed_tasks)}개 · 총 {total_minutes(confirmed_tasks)}분")
+                st.caption(f"작업 {len(confirmed_tasks)}개, 총 {total_minutes(confirmed_tasks)}분")
 
             elif draft_tasks is not None:
                 for warning in task_warnings(h, draft_tasks):
@@ -577,38 +622,13 @@ if task_lists:
     if schedule.unscheduled:
         st.error(f"배치하지 못한 작업이 {len(schedule.unscheduled)}개 있습니다. 가용 시간을 늘리거나 작업을 나눠 보세요.")
         for u in schedule.unscheduled:
-            st.write(f"- **{u.handout_title}** · {u.task.title} ({u.task.est_minutes}분): {u.reason}")
+            st.write(f"- **{u.task.title}** ({u.handout_title}, {u.task.est_minutes}분): {u.reason}")
 
     loads = daily_load(schedule, weekday_minutes)
     by_day = items_by_day(schedule)
     if by_day:
-        # 하루 부담을 막대로 먼저 보여준다. 숫자 목록보다 '어느 날이 빠듯한지'가 한눈에 보인다.
-        # 막대 색은 테마의 중간 남색(blueColor). 빨간색은 아래 '빠듯해요' 표시에만 남겨 둔다.
-        st.dataframe(
-            pd.DataFrame({
-                "day": [day_label(day) for day in by_day],
-                "minutes": [f"{sum(it.task.est_minutes for it in items)} / {weekday_minutes[day.weekday()]}분"
-                            for day, items in by_day.items()],
-                # 'percent' 형식은 83.33%처럼 소수가 붙어서, 100을 곱해 정수 %로 보여준다.
-                "load": [round(loads[day] * 100) for day in by_day],
-            }),
-            column_config={
-                "day": "날짜",
-                "minutes": "쓰는 시간",
-                "load": st.column_config.ProgressColumn(
-                    "하루 부담", min_value=0, max_value=100, format="%d%%", color="blue"
-                ),
-            },
-            hide_index=True,
-        )
-
-    for day, items in by_day.items():
-        used = sum(it.task.est_minutes for it in items)
-        # 80% 이상인 날만 빨간 펜으로 짚어 준다. 경고 색을 한 화면에 몇 군데로 줄이기 위해 기준을 높게 잡았다.
-        tight = " :red[빠듯해요]" if loads[day] >= 0.8 else ""
-        st.markdown(f"**{day_label(day)}** {used}분{tight}")
-        for it in items:
-            st.markdown(f"- {it.task.title} ({it.task.est_minutes}분) :gray[{it.handout_title}]")
+        # 예전에는 '하루 부담 표'와 '날짜별 할 일 목록'이 같은 날짜를 두 번 보여줬다. 장부 한 줄에 합친다.
+        st.html(day_ledger_html(by_day, loads, weekday_minutes))
 
     if by_day:
         st.markdown("**캘린더에 넣기**")

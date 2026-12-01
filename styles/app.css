@@ -1,0 +1,99 @@
+/* Hallmark · shape: app screen · genre: editorial (inferred: 차분한 코치, 글과 숫자 중심) · theme: brand · redesign: full
+ * paper: #FFFFFF · surface: absolute · accent: #1F3A8A · display: Hahmlet · body: IBM Plex Sans KR
+ * nav: kept (Streamlit 사이드바와 한 줄 흐름) · signature: 배점 지도와 날짜별 장부 · states: 비어 있음, 오류, 배치 실패, 대기
+ * axes: light/roman-serif/cool · posture: one column flow · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V3 · weakest: V, Streamlit 뼈대 안이라 배치 폭이 좁다; 같은 날짜 정보를 장부 하나로 합쳐 화면의 중심을 만들었다 */
+/* Hallmark · waive 7b · surface: absolute, ink #1A1F2E on paper passes 40 and 41 · ballpoint navy ink on plain white paper is the concept (흰 종이 위 볼펜 남색), a tinted paper reads as the cream look DESIGN.md rejected */
+
+/* 이 파일은 app.py가 tokens.css 뒤에 붙여 <style>로 넣는다. Streamlit 내부 구조(data-testid)를 고르므로,
+   Streamlit 버전을 올리면 화면을 한 번 눈으로 확인해야 한다. (requirements.txt에서 버전을 고정한 이유와 같다) */
+
+html, body { overflow-x: clip; }
+html { scrollbar-color: var(--color-muted) var(--color-paper); }
+::selection { background: var(--color-paper-3); color: var(--color-ink); }
+.stApp { caret-color: var(--color-accent); }
+
+/* 키보드로 움직일 때 지금 어디 있는지 바로 보이게: 바로 나타나고(전환 없음), 밝은 바탕 위 3:1 이상 */
+.stApp :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+/* 앱 이름: 화면에서 가장 큰 글자. 함렛을 크게 써야 명조 느낌이 산다. */
+[data-testid="stHeading"] h1 {
+  font-family: var(--font-display); font-size: var(--text-3xl); font-weight: 500;
+  color: var(--color-accent); letter-spacing: -0.02em; line-height: 1.1; text-wrap: balance;
+  overflow-wrap: break-word; min-width: 0; padding-bottom: var(--space-xs);
+}
+
+/* 단계 제목: 위에 가는 선을 긋고 위쪽 여백을 크게 둔다. 단계가 바뀌는 곳이 한눈에 보이게. */
+[data-testid="stElementContainer"]:has([data-testid="stHeading"] h3) {
+  margin-top: var(--space-xl);
+  padding-top: var(--space-lg);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+[data-testid="stHeading"] h3 {
+  font-family: var(--font-display); font-size: var(--text-xl); font-weight: 500;
+  color: var(--color-ink); line-height: 1.2; overflow-wrap: break-word; min-width: 0; padding-top: 0;
+}
+/* 수행평가 이름 */
+[data-testid="stMarkdownContainer"] h4 {
+  font-family: var(--font-display); font-size: var(--text-lg); font-weight: 500;
+  color: var(--color-ink); padding: 0; overflow-wrap: break-word; min-width: 0;
+}
+
+/* 본문과 보조 글 */
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p { color: var(--color-muted); }
+[data-testid="stMarkdownContainer"] p { max-width: 65ch; }
+
+/* 폼 바깥 테두리를 없앤다. 테두리 있는 입력칸이 테두리 있는 상자 안에 또 들어가는 '상자 속 상자'를 피하려고. */
+[data-testid="stForm"] { border: none; padding: 0; border-radius: 0; }
+
+/* 버튼: 높이 40px, 상태 전환은 색만 짧게 */
+[data-testid^="stBaseButton"] { min-height: 40px; transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+[data-testid^="stBaseButton"]:disabled { opacity: 0.55; cursor: not-allowed; }
+[data-testid="stBaseButton-primary"]:active,
+[data-testid="stBaseButton-primaryFormSubmit"]:active { background: var(--color-ink); border-color: var(--color-ink); }
+
+/* 경고 상자: config.toml의 노랑(yellowBackgroundColor)을 그대로 쓰면 배점 지도의 형광펜과 같은 세기로 튄다.
+   '강조는 한 곳에만' 원칙에 맞게 옅은 노랑으로 낮춘다. */
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) { background: var(--color-warn-soft); }
+
+/* 탭: 고른 탭만 진한 남색 */
+[data-testid="stTab"] p { font-size: var(--text-md); }
+
+/* 사이드바: 두 번째 바탕색 하나로 본문과 나눈다 */
+[data-testid="stSidebar"] { background: var(--color-paper-2); }
+
+/* 남은 일수와 총점: 숫자가 먼저 보이게. 상자 없이 숫자와 이름표만 둔다. */
+[data-testid="stMetric"] { padding: 0; }
+[data-testid="stMetricValue"] {
+  font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 500;
+  color: var(--color-ink); font-variant-numeric: tabular-nums; line-height: 1.1;
+}
+[data-testid="stMetricLabel"] p { font-size: var(--text-sm); color: var(--color-muted); }
+
+/* ---------- 날짜별 장부: 날짜, 할 일, 하루 부담을 한 줄에 ---------- */
+.ledger { list-style: none; margin: var(--space-md) 0 var(--space-lg); padding: 0; border-top: var(--rule-hair) solid var(--color-rule); font-family: var(--font-body); color: var(--color-ink); }
+.ledger-day {
+  display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) 9rem; gap: var(--space-md);
+  padding: var(--space-sm) 0; border-bottom: var(--rule-hair) solid var(--color-rule); align-items: start;
+}
+.ledger-date { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.3; }
+/* Streamlit이 목록에 넣는 기본 들여쓰기를 이기려고 .ledger를 앞에 붙여 우선순위를 높였다 */
+.ledger .ledger-tasks { list-style: none; margin: 0; padding: 0; }
+.ledger .ledger-tasks li { margin: 0 0 var(--space-2xs); padding: 0; line-height: 1.45; }
+.ledger-min { font-variant-numeric: tabular-nums; color: var(--color-ink-2); }
+.ledger-source { display: block; font-size: var(--text-sm); color: var(--color-muted); }
+.ledger-load { font-size: var(--text-sm); color: var(--color-ink-2); font-variant-numeric: tabular-nums; }
+.ledger-figure { display: block; }
+/* 막대 길이는 app.py가 style 속성으로 정한다. 움직이지 않으므로 애니메이션 규칙도 없다. */
+.ledger-bar { display: block; height: 6px; margin: var(--space-2xs) 0; background: var(--color-paper-2); border-radius: 3px; overflow: hidden; }
+.ledger-bar > span { display: block; height: 100%; background: var(--color-accent-mid); border-radius: 3px; }
+.is-tight .ledger-bar > span { background: var(--color-error); }
+.ledger-flag { display: block; color: var(--color-error); font-weight: 600; }
+
+@media (max-width: 40rem) {
+  .ledger-day { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stApp *, .stApp *::before, .stApp *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+}
