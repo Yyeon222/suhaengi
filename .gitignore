@@ -13,6 +13,9 @@ data/samples/*
 /CLAUDE.md
 /docs/
 
+# Hallmark 디자인 스킬이 만든 작업 기록(로그, 사전 점검 결과)
+.hallmark/
+
 # 파이썬
 __pycache__/
 *.pyc
