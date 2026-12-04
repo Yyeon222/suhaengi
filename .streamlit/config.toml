@@ -1,4 +1,4 @@
-# 수행이 화면 테마. 2026-12-04 Werkstatt(공방 시간표) 테마로 바꿨다. 값의 출처는 styles/tokens.css.
+# 수행이 화면 테마. 2026-12-04 Atelier(고급 카탈로그) 테마로 바꾸고, 같은 날 색만 무채색 밤 판(#1A1A1A·#6B6B6B·#FFFFFF, 사용자 지정)으로 바꿨다. 값의 출처는 styles/tokens.css.
 # 색·글꼴의 기본값은 여기서 정하고, Streamlit 설정으로 못 하는 배치는 styles/app.css가 맡는다. (2026-12-01 사용자 결정으로 CSS 허용)
 
 [client]
@@ -6,42 +6,41 @@
 toolbarMode = "minimal"
 
 [theme]
-base = "light"
+# 어두운 바탕이라 Streamlit 기본값(표, 달력 위젯의 그림자 등)도 어두운 쪽을 쓰게 한다.
+base = "dark"
 
-# Werkstatt: 퍼티색 종이 위에 거의 검은 잉크, 칸을 가르는 잉크 선, 원색 세 개(노랑, 빨강, 파랑)는 역할 하나씩.
+# 무채색 밤 판: #1A1A1A 바탕, #FFFFFF 글자, #6B6B6B 선과 테두리. 가장 배점 큰 기준에만 놋쇠색, 밝힌 청회색 신호 하나.
 # 값은 styles/tokens.css와 같다. Streamlit 설정은 oklch 색을 못 읽어서 같은 색을 16진수로 적었다.
-# 주요 버튼은 원색이 아니라 잉크로 칠한다. 원색은 '무엇인지'를 표시하는 데만 쓰기 때문이다.
-primaryColor = "#14110E"
-backgroundColor = "#D2C9B9"
-# 입력칸 바탕: 종이보다 한 단계 밝은 '우물' 색. 칸 안이 비어 있다는 게 보이게.
-secondaryBackgroundColor = "#E2DCCF"
-textColor = "#14110E"
-linkColor = "#1949C5"
-borderColor = "#14110E"
+# 주요 버튼은 흰색으로 칠한다. 청회색은 밑줄과 포커스에만 쓴다(화면의 4% 이하).
+primaryColor = "#FFFFFF"
+backgroundColor = "#1A1A1A"
+# 입력칸 바탕: 바탕보다 한 단계 밝은 색. 칸이 있다는 게 보이게.
+secondaryBackgroundColor = "#212121"
+textColor = "#FFFFFF"
+linkColor = "#87A9C9"
+borderColor = "#6B6B6B"
 showWidgetBorder = true
 
-# 파랑: 지금 단계와 키보드 포커스
-blueColor = "#1949C5"
-# 노랑: 가장 배점이 큰 채점 기준 하나
-yellowColor = "#F4C929"
-yellowBackgroundColor = "#F4C929"
-yellowTextColor = "#14110E"
-# 빨강: 배치 실패, 하루 부담 80% 이상인 날, 확정 오류
-redColor = "#B71C07"
-redTextColor = "#B71C07"
+blueColor = "#87A9C9"
+# 경고 상자는 색을 쓰지 않고 카드지 바탕에 둔다(styles/app.css). 여기 값은 Streamlit 기본 노랑을 덮기 위한 것.
+yellowColor = "#CFA354"
+yellowBackgroundColor = "#212121"
+yellowTextColor = "#FFFFFF"
+# 장미색: 배치 실패, 하루 부담 80% 이상인 날, 확정 오류. 어두운 바탕에서 읽히게 밝힌 색(대비 6.8:1).
+redColor = "#DA8282"
+redTextColor = "#DA8282"
 
-# 글꼴: 제목과 큰 숫자는 Jost 700. Jost에는 한글이 없어서 한글 글자는 다음 순서의 Gothic A1 800으로 그린다.
-# Streamlit은 주소 하나에 글꼴 하나만 받는다. 그래서 Gothic A1(800 포함)은 아래 본문 주소에서 불러오고, 여기서는 이름만 쓴다.
-# 본문은 Gothic A1 하나로 통일했다(글꼴 2종, 역할 하나씩).
-headingFont = "Jost:https://fonts.googleapis.com/css2?family=Jost:wght@700&display=swap, Gothic A1, sans-serif"
-font = "Gothic A1:https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;600;800&display=swap, sans-serif"
+# 글꼴: 제목과 큰 숫자는 함렛 300(가는 명조). Atelier의 Sentient는 한글이 없어서, 가는 굵기가 있는 한글 명조인 함렛으로 바꿨다.
+# 가늘게 크게 쓰는 것이 이 테마의 목소리다. 굵게 쓰면 고급스러움이 사라진다.
+headingFont = "Hahmlet:https://fonts.googleapis.com/css2?family=Hahmlet:wght@300;400&display=swap, serif"
+# 본문: 화면에서 오래 읽어도 편한 고딕.
+font = "IBM Plex Sans KR:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&display=swap, sans-serif"
 # 글자 기준 크기(rem의 1). 기본 16px은 넓은 화면에서 작게 보여서 18px로 키웠다.
-# 모든 크기를 rem으로 쓰므로 이 값 하나로 본문, 이름표, 입력칸, 제목이 함께 커진다.
 baseFontSize = 18
 # 제목 크기는 1.2배씩 커지는 고정 비율. styles/tokens.css의 --text-* 값과 같다.
 # 순서: h1(앱 이름), h2, h3(단계 제목), h4
-headingFontSizes = ["2.986rem", "2.074rem", "2.074rem", "1.44rem"]
-headingFontWeights = [800, 800, 800, 800]
+headingFontSizes = ["4.3rem", "2.488rem", "2.488rem", "1.44rem"]
+headingFontWeights = [300, 300, 300, 400]
 
-# Werkstatt는 모서리가 모두 직각이다. 입력칸, 버튼, 상자 어디에도 둥근 모서리를 두지 않는다.
-baseRadius = "none"
+# 모서리: 입력칸과 버튼은 3px만 둥글게. 카드지는 2px(styles/app.css).
+baseRadius = "3px"

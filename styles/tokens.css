@@ -1,38 +1,60 @@
-/* 수행이 디자인 토큰. 색과 글꼴 값은 여기에만 쓴다. 테마: Werkstatt (Hallmark, 2026-12-04). .streamlit/config.toml에 같은 값이 16진수로 있다. */
+/* 수행이 디자인 토큰. 색과 글꼴 값은 여기에만 쓴다. 테마: Atelier 무채색 밤 판 (Hallmark, 2026-12-04). .streamlit/config.toml에 같은 값이 16진수로 있다. */
 :root {
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px;
-  /* 앱 화면이라 1.2배 고정 비율. 글자가 화면 폭에 따라 커지지 않게 한다.
-     1rem = 18px (config.toml의 baseFontSize). 그래서 --text-sm도 15.75px로, 작은 글씨가 15px 아래로 내려가지 않는다. */
-  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem; --text-4xl: 2.488rem; --text-5xl: 2.986rem;
-  /* 본문 칸의 최대 폭. 넓은 화면에서 더 넓어지면 줄이 너무 길어지고 두 칸 사이가 멀어진다. 68rem = 1224px */
+  /* 앱 화면이라 1.2배 고정 비율. 1rem = 18px (config.toml의 baseFontSize).
+     --text-display는 '숫자가 주인공'인 곳(마감까지 남은 날, 앱 이름)에만 쓰는 큰 크기다. */
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem; --text-4xl: 2.488rem; --text-5xl: 2.986rem; --text-6xl: 3.583rem; --text-display: 4.3rem;
+  /* 본문 칸의 최대 폭. 68rem = 1224px */
   --container: 68rem;
-  --control-h: 2.75rem;
+  --control-h: 2.875rem;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-micro: 120ms; --dur-short: 220ms;
 
-  /* 종이: 퍼티색. 공방 벽에 붙은 시간표 종이. --paper-2는 사이드바처럼 한 단계 어두운 띠, --paper-3은 칸 안의 밝은 '우물'(입력칸). */
-  --color-paper: oklch(84% 0.024 82);
-  --color-paper-2: oklch(79.5% 0.028 80);
-  --color-paper-3: oklch(89.5% 0.018 84);
-  --color-ink: oklch(18% 0.008 60);
-  --color-ink-2: oklch(27% 0.01 60);
-  --color-muted: oklch(39% 0.014 62);
-  --color-rule: oklch(58% 0.022 72);
-  /* 원색 세 개는 칠하는 데만 쓰고 글자색으로 쓰지 않는다. 각각 한 가지 뜻만 가진다.
-     파랑 = 지금 단계, 빨강 = 빠듯함·실패, 노랑 = 가장 배점 큰 기준 */
-  --color-accent: oklch(46% 0.2 264);
-  --color-accent-2: oklch(58% 0.205 33);
-  --color-accent-2-deep: oklch(50% 0.19 31);
-  --color-accent-3: oklch(85% 0.165 92);
-  --color-accent-ink: oklch(96% 0.012 82);
-  --color-focus: oklch(46% 0.2 264);
+  /* 무채색 밤 판(2026-12-04 사용자 지정): 사용자가 고른 세 색 #1A1A1A(바탕) #6B6B6B(선) #FFFFFF(글자)을 축으로 한다.
+     칸 배치·글꼴·카드 모양은 그대로이고 색만 바꿨다. 사이 단계 회색은 세 색 사이에서 만든 값이다.
+     종이: --paper-2는 사이드바와 입력칸, --paper-3은 막대의 빈 칸 */
+  --color-paper: #1A1A1A;
+  --color-paper-2: #212121;
+  --color-paper-3: #2A2A2A;
+  /* 글자: 제목과 큰 숫자는 순백, 본문은 한 단계 낮춰 눈부심을 줄인다. */
+  --color-ink: #FFFFFF;
+  --color-ink-2: #E6E6E6;
+  /* 보조 글: #6B6B6B는 바탕 위 대비가 3.3:1이라 작은 글자 기준(4.5:1)에 못 미친다. 그래서 글자에는 더 밝은 회색(6.9:1)을 쓰고 */
+  --color-muted: #A3A3A3;
+  /* #6B6B6B는 선과 테두리에 쓴다(선은 3:1이면 충분하다). */
+  --color-rule: #6B6B6B;
+  /* 청회색 신호 하나: 밑줄, 지금 단계 표시, 포커스에만. */
+  --color-accent: oklch(72% 0.060 248);
+  /* 흰색으로 채운 주요 버튼 위 글자색이라 바탕색과 같다. */
+  --color-accent-ink: #1A1A1A;
+  --color-focus: oklch(75% 0.080 248);
+  /* 카드지: 바탕보다 한 단계 밝은 회색. 위 왼쪽이 조금 더 밝아 빛이 드는 것처럼 */
+  --color-card: #222222;
+  --color-card-edge: #6B6B6B;
+  --color-pencil: #A3A3A3;
+  --card-lit: #272727;
+  --card-shade: #1F1F1F;
+  --lit: oklch(100% 0 0 / 0.07);
+  /* 얼룩 색: 놋쇠 = 가장 배점 큰 기준, 장미색 = 빠듯함·실패. 뜻을 전하는 색이라 무채색 판에서도 남겼다(대비 6:1 이상). */
+  --stain-amber: oklch(74% 0.110 80);
+  --stain-rose: oklch(70% 0.090 14);
+  --stain-rose-deep: oklch(70% 0.110 20);
 
-  /* 제목과 큰 숫자: Jost 700. 한글은 Jost에 없어서 Gothic A1 800이 그린다. 본문: Gothic A1. */
-  --font-display: "Jost", "Gothic A1", "Futura", sans-serif;
-  --font-body: "Gothic A1", ui-sans-serif, system-ui, sans-serif;
-  --weight-display: 800;
+  /* 어두운 바탕의 그림자는 더 짙고 넓어야 카드가 떠 보인다. */
+  --shadow-card: 0 0 0 1px oklch(0% 0 0 / 0.35), 0.5px 1px 1px oklch(0% 0 0 / 0.4), 3px 8px 14px -6px oklch(0% 0 0 / 0.5), 14px 36px 64px -28px oklch(0% 0 0 / 0.7);
 
-  /* 모서리와 그림자는 없다. 칸은 선이 만든다: 칸을 두르는 3px, 표 위의 2px, 줄 사이의 1px */
-  --radius-control: 0;
-  --rule-hair: 1px; --rule-bar: 2px; --rule-box: 3px;
+  /* 종이 결(grain)과 카드지 섬유(fibre): 그림 파일 없이 SVG 잡음 필터로 만든다. 밤 판에서는 밝은 알갱이를 아주 옅게 뿌린다. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.04 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85 0.12' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
+
+  /* 제목과 큰 숫자: 함렛 300(가는 명조). 이름·날짜 같은 작은 명조는 400. 본문: IBM Plex Sans KR */
+  --font-display: "Hahmlet", Georgia, serif;
+  --font-body: "IBM Plex Sans KR", ui-sans-serif, system-ui, sans-serif;
+  --weight-display: 300;
+  --weight-serif-small: 400;
+  --tracking-display: -0.018em;
+
+  --radius-control: 3px;
+  --radius-card: 2px;
+  --rule-hair: 1px;
 }

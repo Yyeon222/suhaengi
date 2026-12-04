@@ -199,7 +199,8 @@ def run_user_action(action, success_message: str) -> None:
 def show_login() -> None:
     # 넓은 화면에서 입력칸이 끝까지 늘어나면 읽기 어렵다. 제목과 같은 왼쪽 선에 맞춰 좁은 칸 하나에만 둔다.
     col_form, _ = st.columns([3, 2])
-    with col_form:
+    # key를 준 container에는 'st-key-login_card' 이름표가 붙는다. styles/app.css가 이 칸을 카드지 모양으로 그린다.
+    with col_form, st.container(key="login_card"):
         show_login_tabs()
 
 
@@ -708,7 +709,7 @@ if task_lists:
         st.html(day_ledger_html(by_day, loads, weekday_minutes))
 
     if by_day:
-        # 마지막 할 일(캘린더로 옮기기)은 잉크색 띠 하나에 모은다. 화면의 끝이 어디인지 보이게.
+        # 마지막 할 일(캘린더로 옮기기)은 카드 한 장에 모은다. 화면의 끝이 어디인지 보이게. (모양은 styles/app.css)
         with st.container(key="calendar_band"):
             st.markdown("**캘린더에 넣기**")
             events = plan_events(schedule, [h for h, _ in assignments])
