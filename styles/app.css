@@ -1,6 +1,6 @@
 /* Hallmark · shape: app screen · genre: editorial · theme: atelier, dealt 2/3, seed luxurious-high-impact-study-planner-7e8b·3a3e1005·2026-12-04·r0 · redesign: full (2026-12-04, 공방 시간표에서 고급 카탈로그로, 큰 숫자로 무게) · recolor: neutral night (2026-12-04, 사용자 지정 #1A1A1A #6B6B6B #FFFFFF)
- * paper: #1A1A1A + grain · ink: #FFFFFF · rule: #6B6B6B · surface: absolute white ink, hairlines, cotton card stock · accent: slate oklch(72% 0.060 248) under 4% · display: Hahmlet 300 (Sentient has no Hangul) · body: IBM Plex Sans KR · base: 18px
- * nav: kept (Streamlit 사이드바) + 단계 줄 · signature: 카드지 위 마감까지 남은 날을 4.3rem 가는 명조로 · states: 비어 있음, 오류, 배치 실패, 대기
+ * paper: #1A1A1A + grain · ink: #FFFFFF · rule: #6B6B6B · surface: absolute white ink, hairlines, cotton card stock · accent: slate oklch(72% 0.060 248) under 4% · display: Noto Sans KR 300 (user choice, was Hahmlet) · body: Noto Sans KR 400 · base: 18px
+ * nav: kept (Streamlit 사이드바) + 단계 줄 · signature: 카드지 위 마감까지 남은 날을 4.3rem 가는 고딕으로 · states: 비어 있음, 오류, 배치 실패, 대기
  * axes: dark/roman-serif/cool · stain: brass oklch(74% 0.11 80) on the top criterion · posture: ruled rows under an ink rule, card stock for the handout head, the login and the calendar · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H5 E4 S4 R4 V4 · weakest: E, Atelier의 움직이는 공기(WebGL)는 Streamlit 화면 뒤에 둘 수 없어 정지한 종이 결로 대신했다; 무게는 장식이 아니라 숫자의 크기에서 나온다 */
 /* Hallmark · waive 7b · --color-ink is #FFFFFF on a #1A1A1A page, body text steps down to #E6E6E6 · the student chose white ink, grey rules and the 1A1A1A page for this planner by name */
@@ -29,7 +29,7 @@ html { scrollbar-color: var(--color-rule) var(--color-paper); }
   padding: var(--space-3xl) var(--space-xl) var(--space-3xl);
 }
 
-/* ---------- 머리: 앱 이름을 가장 크게, 소개 문장은 명조 한 문장으로 ---------- */
+/* ---------- 머리: 앱 이름을 가장 크게, 소개 문장은 가는 글씨 한 문장으로 ---------- */
 [data-testid="stHeading"] h1 {
   font-family: var(--font-display); font-size: var(--text-display); font-weight: var(--weight-display);
   color: var(--color-ink); letter-spacing: var(--tracking-display); line-height: 1; text-wrap: balance;
@@ -38,6 +38,8 @@ html { scrollbar-color: var(--color-rule) var(--color-paper); }
 [data-testid="stElementContainer"]:has(h1) + [data-testid="stElementContainer"] p {
   font-family: var(--font-display); font-weight: var(--weight-display); font-size: var(--text-2xl);
   line-height: 1.3; color: var(--color-ink-2); max-width: 26ch; text-wrap: balance;
+  /* 한글은 글자마다 줄을 바꿀 수 있어서 '채점 기/준을'처럼 낱말이 쪼개진다. 띄어쓰기에서만 바꾼다. */
+  word-break: keep-all;
 }
 
 /* 단계 제목: 위에 잉크 선 1px, 위쪽 여백은 넉넉히. 선 하나와 빈 자리로 단계를 나눈다. */
@@ -163,7 +165,7 @@ html { scrollbar-color: var(--color-rule) var(--color-paper); }
 [data-testid="stAlertContainer"] p, [data-testid="stAlertContainer"] [data-testid="stMarkdownContainer"] { color: var(--color-ink); }
 [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) { border-color: var(--stain-rose-deep); }
 
-/* 탭(로그인/회원가입): 명조로 */
+/* 탭(로그인/회원가입): 제목 글꼴로 */
 [data-testid="stTab"] p { font-family: var(--font-display); font-weight: var(--weight-serif-small); font-size: var(--text-lg); }
 
 /* 사이드바: 한 단계 짙은 종이 + 가는 선 */
@@ -185,7 +187,7 @@ html { scrollbar-color: var(--color-rule) var(--color-paper); }
 .is-top .rubric-bar { height: 10px; }
 .is-top .rubric-bar > span { background: var(--stain-amber); }
 
-/* ---------- 날짜별 장부: 잉크 선 아래 시간표, 날짜는 명조 ---------- */
+/* ---------- 날짜별 장부: 잉크 선 아래 시간표, 날짜는 가는 큰 글씨 ---------- */
 .stHtml ol.ledger { list-style: none; margin: var(--space-xl) 0 var(--space-xl); padding: 0; border-top: var(--rule-hair) solid var(--color-ink); font-family: var(--font-body); color: var(--color-ink); }
 .ledger-day {
   display: grid; grid-template-columns: 12rem minmax(0, 1fr) 13rem; column-gap: var(--space-xl);

@@ -30,11 +30,12 @@ yellowTextColor = "#FFFFFF"
 redColor = "#DA8282"
 redTextColor = "#DA8282"
 
-# 글꼴: 제목과 큰 숫자는 함렛 300(가는 명조). Atelier의 Sentient는 한글이 없어서, 가는 굵기가 있는 한글 명조인 함렛으로 바꿨다.
+# 글꼴: 제목·큰 숫자·본문 모두 Noto Sans KR 한 가족(2026-12-04 사용자 결정, 함렛 명조에서 바꿈).
+# 무채색 어두운 화면에는 장식 없는 고딕이 어울린다. 굵기로만 역할을 나눈다: 제목과 큰 숫자 300, 본문 400, 강조 600.
 # 가늘게 크게 쓰는 것이 이 테마의 목소리다. 굵게 쓰면 고급스러움이 사라진다.
-headingFont = "Hahmlet:https://fonts.googleapis.com/css2?family=Hahmlet:wght@300;400&display=swap, serif"
+headingFont = "Noto Sans KR:https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;600&display=swap, sans-serif"
 # 본문: 화면에서 오래 읽어도 편한 고딕.
-font = "IBM Plex Sans KR:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&display=swap, sans-serif"
+font = "Noto Sans KR:https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;600&display=swap, sans-serif"
 # 글자 기준 크기(rem의 1). 기본 16px은 넓은 화면에서 작게 보여서 18px로 키웠다.
 baseFontSize = 18
 # 제목 크기는 1.2배씩 커지는 고정 비율. styles/tokens.css의 --text-* 값과 같다.

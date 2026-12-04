@@ -47,9 +47,10 @@
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.04 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85 0.12' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
 
-  /* 제목과 큰 숫자: 함렛 300(가는 명조). 이름·날짜 같은 작은 명조는 400. 본문: IBM Plex Sans KR */
-  --font-display: "Hahmlet", Georgia, serif;
-  --font-body: "IBM Plex Sans KR", ui-sans-serif, system-ui, sans-serif;
+  /* 글꼴은 Noto Sans KR 한 가족. 제목과 큰 숫자는 300(가늘게 크게), 이름·날짜 같은 작은 제목은 400, 본문 400.
+     두 이름을 남겨 둔 이유: 나중에 제목 글꼴만 바꾸고 싶을 때 이 줄 하나만 고치면 되게. */
+  --font-display: "Noto Sans KR", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Noto Sans KR", ui-sans-serif, system-ui, sans-serif;
   --weight-display: 300;
   --weight-serif-small: 400;
   --tracking-display: -0.018em;
