@@ -20,6 +20,10 @@ textColor = "#FFFFFF"
 linkColor = "#87A9C9"
 borderColor = "#6B6B6B"
 showWidgetBorder = true
+# 표의 칸 선은 #6B6B6B보다 조용한 회색으로. 표 안의 선은 장식이라 대비 3:1이 필요 없고, 밝으면 숫자보다 선이 먼저 보인다.
+dataframeBorderColor = "#2E2E2E"
+dataframeHeaderBackgroundColor = "#1C1C1C"
+dataframeHeaderTextColor = "#A3A3A3"
 
 blueColor = "#87A9C9"
 # 경고 상자는 색을 쓰지 않고 카드지 바탕에 둔다(styles/app.css). 여기 값은 Streamlit 기본 노랑을 덮기 위한 것.
@@ -31,17 +35,18 @@ redColor = "#DA8282"
 redTextColor = "#DA8282"
 
 # 글꼴: 제목·큰 숫자·본문 모두 Noto Sans KR 한 가족(2026-12-04 사용자 결정, 함렛 명조에서 바꿈).
-# 무채색 어두운 화면에는 장식 없는 고딕이 어울린다. 굵기로만 역할을 나눈다: 제목과 큰 숫자 300, 본문 400, 강조 600.
+# 무채색 어두운 화면에는 장식 없는 고딕이 어울린다. 굵기로만 역할을 나눈다: 제목 600, 큰 숫자 500, 본문 400.
+# (2026-12-04 Linear·Vercel 같은 도구 화면을 참고해 제목을 가는 300에서 단단한 600으로 바꿨다)
 # 가늘게 크게 쓰는 것이 이 테마의 목소리다. 굵게 쓰면 고급스러움이 사라진다.
-headingFont = "Noto Sans KR:https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;600&display=swap, sans-serif"
+headingFont = "Noto Sans KR:https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600&display=swap, sans-serif"
 # 본문: 화면에서 오래 읽어도 편한 고딕.
-font = "Noto Sans KR:https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;600&display=swap, sans-serif"
+font = "Noto Sans KR:https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600&display=swap, sans-serif"
 # 글자 기준 크기(rem의 1). 기본 16px은 넓은 화면에서 작게 보여서 18px로 키웠다.
 baseFontSize = 18
 # 제목 크기는 1.2배씩 커지는 고정 비율. styles/tokens.css의 --text-* 값과 같다.
 # 순서: h1(앱 이름), h2, h3(단계 제목), h4
-headingFontSizes = ["4.3rem", "2.488rem", "2.488rem", "1.44rem"]
-headingFontWeights = [300, 300, 300, 400]
+headingFontSizes = ["2.488rem", "1.728rem", "1.44rem", "1.2rem"]
+headingFontWeights = [600, 600, 600, 600]
 
-# 모서리: 입력칸과 버튼은 3px만 둥글게. 카드지는 2px(styles/app.css).
-baseRadius = "3px"
+# 모서리: 입력칸과 버튼은 6px, 패널은 12px(styles/app.css). 도구 화면답게 조금 둥글지만 알약처럼 둥글지는 않게.
+baseRadius = "6px"

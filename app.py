@@ -301,15 +301,17 @@ def progress_strip_html(has_draft: bool, has_handouts: bool, has_tasks: bool) ->
         current = 0
     cells = []
     for n, name in enumerate(STEP_NAMES):
+        # 단계 줄은 네 칸이 항상 다 보이므로 번호를 붙여도 '1, 3, 4'처럼 비지 않는다. (아래 단계 제목에는 번호를 안 붙인다)
+        num = f"<span class='step-num' aria-hidden='true'>{n + 1}</span>"
         if n < current:
-            cells.append(f"<li class='step is-done'><span class='step-name'>{name}</span><span class='step-state'>끝</span></li>")
+            cells.append(f"<li class='step is-done'>{num}<span class='step-name'>{name}</span><span class='step-state'>끝</span></li>")
         elif n == current:
             cells.append(
-                f"<li class='step is-current' aria-current='step'><span class='step-name'>{name}</span>"
+                f"<li class='step is-current' aria-current='step'>{num}<span class='step-name'>{name}</span>"
                 f"<span class='step-state'>지금</span></li>"
             )
         else:
-            cells.append(f"<li class='step'><span class='step-name'>{name}</span></li>")
+            cells.append(f"<li class='step'>{num}<span class='step-name'>{name}</span></li>")
     return f"<ol class='steps' aria-label='진행 단계'>{''.join(cells)}</ol>"
 
 
@@ -468,11 +470,6 @@ with st.container(key="sheet_upload"):
         uploaded = st.file_uploader(
             "수행평가 안내문 PDF", type=["pdf"], key=f"handout_pdf_{st.session_state['uploader_id']}"
         )
-        # 개인정보 안내는 화면 맨 위 파란 상자 대신, 실제로 파일을 고르는 자리 바로 아래에 둔다. 읽어야 할 순간에 보이게.
-        st.caption(
-            ":material/shield_person: 이름·학번 등 개인정보는 지우고 올려주세요. "
-            "무료 AI 서비스를 사용하므로 입력 내용이 서비스 개선에 쓰일 수 있습니다."
-        )
         upload_error = check_upload_size(uploaded.size) if uploaded else None
         # 크기가 괜찮을 때만 내용을 확인한다. (진짜 PDF인지 = 맨 앞 바이트 검사)
         if uploaded and upload_error is None:
@@ -489,6 +486,14 @@ with st.container(key="sheet_upload"):
         if remaining == 0:
             st.warning("이번 세션의 분석 횟수를 모두 사용했습니다.")
 
+    # 패널 아래 띠: 왼쪽에 개인정보 안내, 오른쪽에 이 패널의 유일한 행동(분석하기).
+    # 고급 대시보드(Linear, Vercel)의 설정 카드처럼 '읽을 것'과 '누를 것'을 한 줄에 둔다. 누르기 직전에 안내가 보이게.
+    col_note, col_action = st.container(key="panel_foot_upload").columns([3, 1], vertical_alignment="center")
+    col_note.caption(
+        ":material/shield_person: 이름·학번 등 개인정보는 지우고 올려주세요. "
+        "무료 AI 서비스를 사용하므로 입력 내용이 서비스 개선에 쓰일 수 있습니다."
+    )
+    with col_action:
         if st.button("분석하기", type="primary", disabled=not can_analyze):
             with st.spinner("안내문을 읽는 중입니다... (최대 1분 정도 걸릴 수 있어요)"):
                 handout = run_ai_call(
@@ -510,7 +515,6 @@ if st.session_state["flash_error"]:
 draft = st.session_state["draft"]
 if draft is not None:
     st.subheader("읽은 내용 확인")
-    st.write("AI는 틀릴 수 있습니다. 원문과 비교해서 고친 뒤 **확정**을 눌러주세요.")
     if draft.uncertain_fields:
         st.warning("표시된 항목은 AI가 확신하지 못한 값이에요. 꼭 원문과 비교해 주세요.", icon=":material/priority_high:")
 
@@ -518,7 +522,8 @@ if draft is not None:
     k = st.session_state["draft_id"]  # 위젯 key에 붙여, 새 결과가 오면 이전 입력값이 남지 않게 함
 
     # st.form: 칸을 고칠 때마다 화면이 다시 실행되지 않고, 확정을 누를 때 한 번에 값이 넘어온다.
-    with st.form(f"confirm_form_{k}"):
+    # 폼 전체를 패널 하나로 감싼다(모양은 styles/app.css의 st-key-panel_confirm).
+    with st.container(key="panel_confirm"), st.form(f"confirm_form_{k}", border=False):
         # 왼쪽은 '무슨 과제인가'(과목, 이름, 제출 형식), 오른쪽은 '언제, 몇 점인가'(마감일, 배점).
         # 꼭 확인해야 하는 날짜와 배점을 한쪽에 모아, 원문과 비교할 곳이 한눈에 보이게 했다.
         sheet = st.container(key="sheet_confirm")
@@ -564,7 +569,11 @@ if draft is not None:
             label_for("notes", uncertain) + " (한 줄에 하나)", value="\n".join(draft.notes), key=f"notes_{k}"
         )
 
-        submitted = st.form_submit_button("확정", type="primary")
+        # 패널 아래 띠: 확정 전에 읽어야 할 한 문장과 확정 버튼을 한 줄에.
+        col_note, col_action = st.container(key="panel_foot_confirm").columns([3, 1], vertical_alignment="center")
+        col_note.markdown("AI는 틀릴 수 있습니다. 원문과 비교해서 고친 뒤 **확정**을 눌러주세요.")
+        with col_action:
+            submitted = st.form_submit_button("확정", type="primary")
 
     if submitted:
         fields = {
@@ -597,10 +606,9 @@ if st.session_state["handouts"]:
 
     # 확정 목록은 추가만 되고 지워지지 않으므로, 목록 안의 위치(i)를 수행평가 번호로 쓴다.
     for i, h in enumerate(st.session_state["handouts"]):
-        # 똑같은 테두리 카드를 늘어놓지 않고, 수행평가 사이에만 선을 긋는다.
-        if i > 0:
-            st.divider()
-        with st.container(key=f"handout_{i}"):
+        # 수행평가 하나 = 패널 하나. 머리(이름·마감·총점)와 몸(배점 지도·작업 표)이 한 패널 안에 있다.
+        # key 앞에 panel_을 붙였다: 'handout_'로 시작하는 다른 key(업로더의 handout_pdf_)와 CSS에서 섞이지 않게.
+        with st.container(key=f"panel_handout_{i}"):
             show_handout_heading(h)
             # 넓은 화면에서는 배점 지도(왼쪽)와 작업 표(오른쪽)를 나란히 둔다. 어느 기준에 어떤 일을 하는지 같이 보이게.
             col_map, col_tasks = st.container(key=f"handout_body_{i}").columns([2, 3], gap=None)

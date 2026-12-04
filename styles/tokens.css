@@ -1,61 +1,68 @@
-/* 수행이 디자인 토큰. 색과 글꼴 값은 여기에만 쓴다. 테마: Atelier 무채색 밤 판 (Hallmark, 2026-12-04). .streamlit/config.toml에 같은 값이 16진수로 있다. */
+/* 수행이 디자인 토큰. 색과 글꼴 값은 여기에만 쓴다. .streamlit/config.toml에 같은 값이 16진수로 있다.
+   2026-12-04: Linear·Vercel 같은 고급 도구 화면의 원칙(겹겹이 쌓인 회색 면, 조용한 테두리, 단단한 제목)을 참고해 다듬었다.
+   그 회사들의 색·로고·글꼴은 쓰지 않는다. 색은 사용자가 정한 #1A1A1A·#6B6B6B·#FFFFFF가 축이다. */
 :root {
-  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px;
-  /* 앱 화면이라 1.2배 고정 비율. 1rem = 18px (config.toml의 baseFontSize).
-     --text-display는 '숫자가 주인공'인 곳(마감까지 남은 날, 앱 이름)에만 쓰는 큰 크기다. */
-  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem; --text-4xl: 2.488rem; --text-5xl: 2.986rem; --text-6xl: 3.583rem; --text-display: 4.3rem;
-  /* 본문 칸의 최대 폭. 68rem = 1224px */
-  --container: 68rem;
-  --control-h: 2.875rem;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 32px; --space-2xl: 48px; --space-3xl: 80px;
+  /* 앱 화면이라 1.2배 고정 비율. 1rem = 18px (config.toml의 baseFontSize). */
+  --text-xs: 0.75rem; --text-sm: 0.833rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem; --text-4xl: 2.488rem; --text-5xl: 2.986rem;
+  /* 본문 칸의 최대 폭. 66rem = 1188px */
+  --container: 66rem;
+  /* 버튼과 입력칸 높이: 2.25rem = 40.5px. 도구 화면은 32~40px가 알맞고, 누르는 자리는 44px를 넘게 둔다. */
+  --control-h: 2.25rem;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur-micro: 120ms; --dur-short: 220ms;
+  --dur-micro: 120ms; --dur-short: 200ms;
 
-  /* 무채색 밤 판(2026-12-04 사용자 지정): 사용자가 고른 세 색 #1A1A1A(바탕) #6B6B6B(선) #FFFFFF(글자)을 축으로 한다.
-     칸 배치·글꼴·카드 모양은 그대로이고 색만 바꿨다. 사이 단계 회색은 세 색 사이에서 만든 값이다.
-     종이: --paper-2는 사이드바와 입력칸, --paper-3은 막대의 빈 칸 */
+  /* ---------- 면: 아래에서 위로 한 단계씩 밝아진다 ----------
+     바탕(#1A1A1A) → 패널(#1F1F1F) → 올라온 것(#262626, 올려 둔 줄·지금 단계).
+     밝기 차이는 작게 두고, 경계는 테두리가 맡는다. 어두운 화면에서 그림자만으로는 면이 갈리지 않기 때문. */
   --color-paper: #1A1A1A;
-  --color-paper-2: #212121;
-  --color-paper-3: #2A2A2A;
-  /* 글자: 제목과 큰 숫자는 순백, 본문은 한 단계 낮춰 눈부심을 줄인다. */
+  --color-panel: #1F1F1F;
+  /* 패널 아래 띠(행동 버튼 자리)와 표 머리: 패널보다 조금 어둡게 눌러 '여기서 끝난다'는 느낌을 준다. */
+  --color-panel-foot: #1C1C1C;
+  --color-raised: #262626;
+  /* 막대의 빈 칸 */
+  --color-track: #2A2A2A;
+
+  /* ---------- 글자 ---------- */
   --color-ink: #FFFFFF;
   --color-ink-2: #E6E6E6;
-  /* 보조 글: #6B6B6B는 바탕 위 대비가 3.3:1이라 작은 글자 기준(4.5:1)에 못 미친다. 그래서 글자에는 더 밝은 회색(6.9:1)을 쓰고 */
+  /* 보조 글: #6B6B6B는 바탕 위 대비 3.3:1이라 작은 글자에 못 쓴다. 6.9:1인 #A3A3A3을 쓴다. */
   --color-muted: #A3A3A3;
-  /* #6B6B6B는 선과 테두리에 쓴다(선은 3:1이면 충분하다). */
-  --color-rule: #6B6B6B;
-  /* 청회색 신호 하나: 밑줄, 지금 단계 표시, 포커스에만. */
+
+  /* ---------- 선 ----------
+     조작하는 것(입력칸, 버튼)의 테두리는 사용자가 고른 #6B6B6B: 바탕과 3:1 이상이라 칸이 어디 있는지 보인다(WCAG 1.4.11).
+     패널 가장자리와 줄 사이 선은 장식이라 조용한 #2E2E2E. 밝은 선이 많으면 숫자보다 선이 먼저 보인다. */
+  --color-control-edge: #6B6B6B;
+  --color-control-edge-hover: #A3A3A3;
+  --color-edge: #2E2E2E;
+
+  /* 청회색 신호 하나: 포커스 고리와 지금 단계 표시에만. 화면의 4%를 넘기지 않는다. */
   --color-accent: oklch(72% 0.060 248);
-  /* 흰색으로 채운 주요 버튼 위 글자색이라 바탕색과 같다. */
-  --color-accent-ink: #1A1A1A;
   --color-focus: oklch(75% 0.080 248);
-  /* 카드지: 바탕보다 한 단계 밝은 회색. 위 왼쪽이 조금 더 밝아 빛이 드는 것처럼 */
-  --color-card: #222222;
-  --color-card-edge: #6B6B6B;
-  --color-pencil: #A3A3A3;
-  --card-lit: #272727;
-  --card-shade: #1F1F1F;
-  --lit: oklch(100% 0 0 / 0.07);
-  /* 얼룩 색: 놋쇠 = 가장 배점 큰 기준, 장미색 = 빠듯함·실패. 뜻을 전하는 색이라 무채색 판에서도 남겼다(대비 6:1 이상). */
-  --stain-amber: oklch(74% 0.110 80);
-  --stain-rose: oklch(70% 0.090 14);
-  --stain-rose-deep: oklch(70% 0.110 20);
+  /* 청회색으로 칠한 곳(글자 선택) 위 글자색과, 흰색으로 채운 주요 버튼 위 글자색. 둘 다 바탕색이다. */
+  --color-accent-ink: #1A1A1A;
+  --color-on-primary: #1A1A1A;
+  --color-primary-hover: #E6E6E6;
 
-  /* 어두운 바탕의 그림자는 더 짙고 넓어야 카드가 떠 보인다. */
-  --shadow-card: 0 0 0 1px oklch(0% 0 0 / 0.35), 0.5px 1px 1px oklch(0% 0 0 / 0.4), 3px 8px 14px -6px oklch(0% 0 0 / 0.5), 14px 36px 64px -28px oklch(0% 0 0 / 0.7);
+  /* 뜻을 전하는 색 두 개: 놋쇠 = 가장 배점 큰 기준, 장미색 = 빠듯함·실패. 바탕 위 대비 6:1 이상. */
+  --color-brass: oklch(74% 0.110 80);
+  --color-rose: oklch(70% 0.110 20);
 
-  /* 종이 결(grain)과 카드지 섬유(fibre): 그림 파일 없이 SVG 잡음 필터로 만든다. 밤 판에서는 밝은 알갱이를 아주 옅게 뿌린다. */
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.04 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  --fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85 0.12' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
+  /* 패널 그림자: 위쪽 1px에 아주 옅은 빛(면이 올라와 있다는 표시) + 아래로 넓고 옅은 그늘 */
+  --shadow-panel: inset 0 1px 0 oklch(100% 0 0 / 0.04), 0 1px 2px oklch(0% 0 0 / 0.3), 0 12px 32px -16px oklch(0% 0 0 / 0.6);
 
-  /* 글꼴은 Noto Sans KR 한 가족. 제목과 큰 숫자는 300(가늘게 크게), 이름·날짜 같은 작은 제목은 400, 본문 400.
-     두 이름을 남겨 둔 이유: 나중에 제목 글꼴만 바꾸고 싶을 때 이 줄 하나만 고치면 되게. */
+  /* 글꼴: Noto Sans KR 한 가족. 제목 600, 큰 숫자 500, 본문 400.
+     제목과 숫자는 글자 사이를 좁혀(음수 자간) 단단하게 묶는다. 고급 도구 화면의 제목이 또렷해 보이는 이유. */
   --font-display: "Noto Sans KR", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Noto Sans KR", ui-sans-serif, system-ui, sans-serif;
-  --weight-display: 300;
-  --weight-serif-small: 400;
-  --tracking-display: -0.018em;
+  --weight-head: 600;
+  --weight-medium: 500;
+  --weight-body: 400;
+  --tracking-head: -0.025em;
+  --tracking-number: -0.04em;
 
-  --radius-control: 3px;
-  --radius-card: 2px;
+  --radius-control: 6px;
+  --radius-panel: 12px;
+  --radius-pill: 999px;
   --rule-hair: 1px;
 }
