@@ -1,97 +1,243 @@
-/* Hallmark · shape: app screen · genre: editorial (inferred: 차분한 코치, 글과 숫자 중심) · theme: brand · redesign: full
- * paper: #FFFFFF · surface: absolute · accent: #1F3A8A · display: Hahmlet · body: IBM Plex Sans KR
- * nav: kept (Streamlit 사이드바와 한 줄 흐름) · signature: 배점 지도와 날짜별 장부 · states: 비어 있음, 오류, 배치 실패, 대기
- * axes: light/roman-serif/cool · posture: one column flow · contrast: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V3 · weakest: V, Streamlit 뼈대 안이라 배치 폭이 좁다; 같은 날짜 정보를 장부 하나로 합쳐 화면의 중심을 만들었다 */
-/* Hallmark · waive 7b · surface: absolute, ink #1A1F2E on paper passes 40 and 41 · ballpoint navy ink on plain white paper is the concept (흰 종이 위 볼펜 남색), a tinted paper reads as the cream look DESIGN.md rejected */
+/* Hallmark · shape: app screen · genre: playful (dealt: werkstatt) · theme: werkstatt (putty), dealt 2/3, seed study-planner-high-school-e88f·3a3e1005·2026-12-04·r0 · redesign: full (2026-12-04, 볼펜 남색에서 공방 시간표로)
+ * paper: oklch(84% 0.024 82) · surface: ruled cells · accent: ultramarine (지금 단계), vermilion (빠듯함), yellow (가장 큰 배점) · display: Jost 700 + Gothic A1 800 · body: Gothic A1 · base: 18px
+ * nav: kept (Streamlit 사이드바) + 단계 줄 · signature: 배점 지도와 날짜별 장부, 선으로 나눈 칸 · states: 비어 있음, 오류, 배치 실패, 대기
+ * axes: mid/geometric-sans/cool · posture: ruled sheet rows, capped at 68rem · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V5 · weakest: E, 표(data editor)는 캔버스로 그려져 칸 선을 CSS로 못 바꿔 theme 색만 맞췄다; 모든 사실을 3px 잉크 선이 두른 칸에 넣고 원색 셋에 뜻 하나씩만 줬다 */
 
-/* 이 파일은 app.py가 tokens.css 뒤에 붙여 <style>로 넣는다. Streamlit 내부 구조(data-testid)를 고르므로,
-   Streamlit 버전을 올리면 화면을 한 번 눈으로 확인해야 한다. (requirements.txt에서 버전을 고정한 이유와 같다) */
+/* 이 파일은 app.py가 tokens.css 뒤에 붙여 <style>로 넣는다. Streamlit 내부 구조(data-testid)와
+   app.py의 st.container(key=...)가 붙이는 'st-key-<key>' 이름표를 고르므로, Streamlit 버전을 올리면 화면을 눈으로 확인해야 한다. */
 
 html, body { overflow-x: clip; }
-html { scrollbar-color: var(--color-muted) var(--color-paper); }
-::selection { background: var(--color-paper-3); color: var(--color-ink); }
-.stApp { caret-color: var(--color-accent); }
+html { scrollbar-color: var(--color-ink-2) var(--color-paper); }
+::selection { background: var(--color-accent-3); color: var(--color-ink); }
+.stApp { caret-color: var(--color-ink); }
 
-/* 키보드로 움직일 때 지금 어디 있는지 바로 보이게: 바로 나타나고(전환 없음), 밝은 바탕 위 3:1 이상 */
-.stApp :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+/* 키보드로 움직일 때 지금 어디 있는지 바로 보이게: 바로 나타나고(전환 없음), 파랑은 '지금'을 뜻하는 색이라 여기에도 쓴다 */
+.stApp :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 
-/* 앱 이름: 화면에서 가장 큰 글자. 함렛을 크게 써야 명조 느낌이 산다. */
+/* 링크: 잉크 밑줄 2px, 올리면 3px. Werkstatt에서 움직이는 건 이것뿐이다. */
+.stApp a { text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.stApp a:hover { text-decoration-thickness: 3px; }
+
+/* ---------- 본문 칸: 넓게 쓰되 최대 폭을 둔다 ---------- */
+[data-testid="stMainBlockContainer"] {
+  max-width: var(--container); margin-inline: auto;
+  padding: var(--space-2xl) var(--space-xl) var(--space-3xl);
+}
+
+/* ---------- 제목 ----------
+   Werkstatt는 영문 대문자가 재료지만 한글에는 대소문자가 없다. 그래서 text-transform은 쓰지 않고, 굵기와 크기로 무게를 준다. */
+/* 앱 이름: 굵은 기하학 글꼴로 크게. 아래 소개 문장 밑에 3px 잉크 선을 그어 머리를 끝낸다. */
 [data-testid="stHeading"] h1 {
-  font-family: var(--font-display); font-size: var(--text-3xl); font-weight: 500;
-  color: var(--color-accent); letter-spacing: -0.02em; line-height: 1.1; text-wrap: balance;
+  font-family: var(--font-display); font-size: var(--text-5xl); font-weight: var(--weight-display);
+  color: var(--color-ink); letter-spacing: -0.01em; line-height: 1.02; text-wrap: balance;
   overflow-wrap: break-word; min-width: 0; padding-bottom: var(--space-xs);
 }
+[data-testid="stElementContainer"]:has(h1) + [data-testid="stElementContainer"] {
+  padding-bottom: var(--space-lg); border-bottom: var(--rule-box) solid var(--color-ink);
+}
 
-/* 단계 제목: 위에 가는 선을 긋고 위쪽 여백을 크게 둔다. 단계가 바뀌는 곳이 한눈에 보이게. */
+/* 단계 제목: 위에 3px 잉크 선. 시간표의 새 줄처럼 단계가 바뀌는 곳이 보이게. */
 [data-testid="stElementContainer"]:has([data-testid="stHeading"] h3) {
-  margin-top: var(--space-xl);
-  padding-top: var(--space-lg);
-  border-top: var(--rule-hair) solid var(--color-rule);
+  margin-top: var(--space-2xl); padding-top: var(--space-md);
+  border-top: var(--rule-box) solid var(--color-ink);
 }
 [data-testid="stHeading"] h3 {
-  font-family: var(--font-display); font-size: var(--text-xl); font-weight: 500;
-  color: var(--color-ink); line-height: 1.2; overflow-wrap: break-word; min-width: 0; padding-top: 0;
-}
-/* 수행평가 이름 */
-[data-testid="stMarkdownContainer"] h4 {
-  font-family: var(--font-display); font-size: var(--text-lg); font-weight: 500;
-  color: var(--color-ink); padding: 0; overflow-wrap: break-word; min-width: 0;
+  font-family: var(--font-display); font-size: var(--text-3xl); font-weight: var(--weight-display);
+  color: var(--color-ink); line-height: 1.05; text-wrap: balance; overflow-wrap: break-word; min-width: 0; padding-top: 0;
 }
 
 /* 본문과 보조 글 */
+.stApp { color: var(--color-ink); }
+[data-testid="stMarkdownContainer"] p { max-width: 65ch; line-height: 1.55; }
 [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p { color: var(--color-muted); }
-[data-testid="stMarkdownContainer"] p { max-width: 65ch; }
+/* 입력칸 이름표: 본문보다 한 단계 작고 굵게. 신청서의 칸 이름처럼. */
+[data-testid="stWidgetLabel"] p { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink-2); }
 
-/* 폼 바깥 테두리를 없앤다. 테두리 있는 입력칸이 테두리 있는 상자 안에 또 들어가는 '상자 속 상자'를 피하려고. */
+/* ---------- 단계 줄: 네 칸, 지금 단계만 파랑 ---------- */
+.stHtml ol.steps {
+  list-style: none; margin: var(--space-lg) 0 0; padding: 0;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: var(--rule-box) solid var(--color-ink); font-family: var(--font-body); color: var(--color-ink);
+}
+.step { padding: var(--space-sm) var(--space-md); border-left: var(--rule-box) solid var(--color-ink); min-width: 0; }
+.step:first-child { border-left: none; }
+.step-name { display: block; font-family: var(--font-display); font-weight: var(--weight-display); font-size: var(--text-lg); line-height: 1.2; overflow-wrap: break-word; }
+.step-state { display: block; margin-top: var(--space-2xs); font-size: var(--text-sm); font-weight: 600; }
+.step.is-done { color: var(--color-muted); }
+.step.is-current { background: var(--color-accent); color: var(--color-accent-ink); }
+
+/* ---------- 선으로 나눈 칸 묶음(신청서) ----------
+   app.py의 st.container(key="sheet_upload" / "sheet_confirm" / "handout_body_N")가 이 이름표를 단다.
+   key를 준 칸 묶음과 st.columns 사이에는 Streamlit이 stLayoutWrapper를 한 겹 넣는다. 그래서 선택자에 그 겹을 적었다.
+   두 칸 사이 간격을 없애고, 칸 둘레와 사이를 3px 잉크 선으로 긋는다. 칸은 배경색이 아니라 선이 만든다. */
+.st-key-sheet_upload > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"],
+.st-key-sheet_confirm > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"],
+[class*="st-key-handout_body_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {
+  gap: 0; border: var(--rule-box) solid var(--color-ink);
+}
+.st-key-sheet_upload > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+.st-key-sheet_confirm > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+[class*="st-key-handout_body_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+  /* min-width를 건드리지 않는다: Streamlit은 640px 아래에서 칸의 min-width로 두 칸을 위아래로 쌓는다 */
+  padding: var(--space-lg);
+}
+.st-key-sheet_upload > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] + [data-testid="stColumn"],
+.st-key-sheet_confirm > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] + [data-testid="stColumn"],
+[class*="st-key-handout_body_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] + [data-testid="stColumn"] {
+  border-left: var(--rule-box) solid var(--color-ink);
+}
+/* 수행평가 머리 칸 바로 아래에 붙인다: 위 칸의 아래 선과 겹쳐 6px이 되지 않게 위 선을 뺀다 */
+[class*="st-key-handout_body_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] { border-top: none; }
+[class*="st-key-handout_"]:not([class*="st-key-handout_body_"]) { gap: 0; }
+
+/* 요일별 시간: 일곱 칸을 1px 선으로 나눈 한 줄 */
+.st-key-sheet_week [data-testid="stHorizontalBlock"] { gap: 0; border: var(--rule-box) solid var(--color-ink); }
+.st-key-sheet_week [data-testid="stColumn"] { padding: var(--space-sm); }
+.st-key-sheet_week [data-testid="stColumn"] + [data-testid="stColumn"] { border-left: var(--rule-hair) solid var(--color-rule); }
+
+/* 폼 바깥 테두리를 없앤다. 칸 선은 위 .st-key-sheet_confirm이 긋는다. (상자 속 상자 방지) */
 [data-testid="stForm"] { border: none; padding: 0; border-radius: 0; }
 
-/* 버튼: 높이 40px, 상태 전환은 색만 짧게 */
-[data-testid^="stBaseButton"] { min-height: 40px; transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
-[data-testid^="stBaseButton"]:disabled { opacity: 0.55; cursor: not-allowed; }
-[data-testid="stBaseButton-primary"]:active,
-[data-testid="stBaseButton-primaryFormSubmit"]:active { background: var(--color-ink); border-color: var(--color-ink); }
+/* ---------- 수행평가 머리: 이름 | 마감까지 | 총점 ---------- */
+.handout-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+  border: var(--rule-box) solid var(--color-ink); font-family: var(--font-body); color: var(--color-ink);
+}
+.head-cell { display: flex; flex-direction: column; justify-content: flex-end; gap: var(--space-2xs); padding: var(--space-md) var(--space-lg); border-left: var(--rule-box) solid var(--color-ink); min-width: 0; }
+.head-cell:first-child { border-left: none; }
+.head-label { font-size: var(--text-sm); font-weight: 600; color: var(--color-muted); }
+.head-title { font-family: var(--font-display); font-weight: var(--weight-display); font-size: var(--text-2xl); line-height: 1.1; overflow-wrap: break-word; min-width: 0; }
+.head-number { font-family: var(--font-display); font-weight: var(--weight-display); font-size: var(--text-4xl); line-height: 1; font-variant-numeric: tabular-nums; }
 
-/* 경고 상자: config.toml의 노랑(yellowBackgroundColor)을 그대로 쓰면 배점 지도의 형광펜과 같은 세기로 튄다.
-   '강조는 한 곳에만' 원칙에 맞게 옅은 노랑으로 낮춘다. */
-[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) { background: var(--color-warn-soft); }
-
-/* 탭: 고른 탭만 진한 남색 */
-[data-testid="stTab"] p { font-size: var(--text-md); }
-
-/* 사이드바: 두 번째 바탕색 하나로 본문과 나눈다 */
-[data-testid="stSidebar"] { background: var(--color-paper-2); }
-
-/* 남은 일수와 총점: 숫자가 먼저 보이게. 상자 없이 숫자와 이름표만 둔다. */
+/* ---------- 큰 숫자(남은 분석 횟수) ---------- */
 [data-testid="stMetric"] { padding: 0; }
 [data-testid="stMetricValue"] {
-  font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 500;
-  color: var(--color-ink); font-variant-numeric: tabular-nums; line-height: 1.1;
+  font-family: var(--font-display); font-size: var(--text-5xl); font-weight: var(--weight-display);
+  color: var(--color-ink); font-variant-numeric: tabular-nums; line-height: 1;
 }
-[data-testid="stMetricLabel"] p { font-size: var(--text-sm); color: var(--color-muted); }
+[data-testid="stMetricLabel"] p { font-size: var(--text-sm); font-weight: 600; color: var(--color-muted); }
+/* Streamlit은 큰 숫자와 이름표가 칸보다 길면 '…'로 자른다. 숫자가 잘리면 뜻이 없으므로 줄을 바꾸게 둔다. */
+[data-testid="stMetricValue"] > div, [data-testid="stMetricLabel"] div, [data-testid="stMetricLabel"] p { white-space: normal; overflow: visible; text-overflow: clip; }
 
-/* ---------- 날짜별 장부: 날짜, 할 일, 하루 부담을 한 줄에 ---------- */
-.ledger { list-style: none; margin: var(--space-md) 0 var(--space-lg); padding: 0; border-top: var(--rule-hair) solid var(--color-rule); font-family: var(--font-body); color: var(--color-ink); }
-.ledger-day {
-  display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) 9rem; gap: var(--space-md);
-  padding: var(--space-sm) 0; border-bottom: var(--rule-hair) solid var(--color-rule); align-items: start;
+/* ---------- 입력칸: 직각, 2px 잉크 테두리, 밝은 우물 바탕 ---------- */
+[data-baseweb="input"], [data-baseweb="select"] > div, [data-baseweb="textarea"] {
+  min-height: var(--control-h); border-width: var(--rule-bar); border-color: var(--color-ink); border-radius: 0;
 }
-.ledger-date { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.3; }
-/* Streamlit이 목록에 넣는 기본 들여쓰기를 이기려고 .ledger를 앞에 붙여 우선순위를 높였다 */
-.ledger .ledger-tasks { list-style: none; margin: 0; padding: 0; }
-.ledger .ledger-tasks li { margin: 0 0 var(--space-2xs); padding: 0; line-height: 1.45; }
-.ledger-min { font-variant-numeric: tabular-nums; color: var(--color-ink-2); }
+[data-testid="stFileUploaderDropzone"] { border: var(--rule-bar) dashed var(--color-ink); border-radius: 0; background: var(--color-paper-3); }
+
+/* ---------- 버튼: 직각. 주요 버튼은 잉크로 칠하고, 나머지는 2px 잉크 테두리만 ---------- */
+[data-testid^="stBaseButton"], [data-testid^="stBaseLinkButton"] {
+  min-height: var(--control-h); padding-inline: var(--space-lg); border-radius: 0;
+  border: var(--rule-bar) solid var(--color-ink); background: transparent; color: var(--color-ink);
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+[data-testid^="stBaseButton"] p, [data-testid^="stBaseLinkButton"] p { font-size: var(--text-md); font-weight: 700; }
+[data-testid^="stBaseButton"]:hover, [data-testid^="stBaseLinkButton"]:hover { background: var(--color-paper-3); border-color: var(--color-ink); color: var(--color-ink); }
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] { background: var(--color-ink); color: var(--color-accent-ink); }
+[data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover { background: var(--color-ink-2); border-color: var(--color-ink-2); color: var(--color-accent-ink); }
+[data-testid="stBaseButton-primary"]:active, [data-testid="stBaseButton-primaryFormSubmit"]:active,
+[data-testid^="stBaseButton"]:active { transform: translateY(1px); }
+[data-testid^="stBaseButton"]:disabled, [data-testid^="stBaseButton"]:disabled:hover {
+  opacity: 1; cursor: not-allowed; background: transparent; border-color: var(--color-rule); color: var(--color-muted); transform: none;
+}
+
+/* ---------- 알림 상자: 2px 잉크 선이 두른 밝은 우물 칸 ----------
+   한쪽에만 굵은 색 막대를 두는 모양은 흔한 기본값이라 쓰지 않는다. 원색은 뜻이 있는 곳에만 칠한다:
+   빨강은 '실패'를 뜻하므로 오류 상자만 빨간 칸에 밝은 글자로 칠하고, 경고·안내는 색 없이 잉크 칸으로 둔다.
+   (노랑은 '가장 큰 배점'만 뜻하므로 경고에 쓰지 않는다) */
+[data-testid="stAlertContainer"] { background: var(--color-paper-3); border: var(--rule-bar) solid var(--color-ink); border-radius: 0; }
+[data-testid="stAlertContainer"] p, [data-testid="stAlertContainer"] [data-testid="stMarkdownContainer"] { color: var(--color-ink); }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) { background: var(--color-accent-2-deep); border-color: var(--color-accent-2-deep); }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) p,
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) [data-testid="stMarkdownContainer"],
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) svg { color: var(--color-accent-ink); fill: currentColor; }
+
+/* 탭(로그인/회원가입) */
+[data-testid="stTab"] p { font-size: var(--text-md); font-weight: 700; }
+
+/* 사이드바: 한 단계 어두운 퍼티 띠 + 오른쪽 3px 잉크 선 */
+[data-testid="stSidebar"] { background: var(--color-paper-2); border-right: var(--rule-box) solid var(--color-ink); }
+[data-testid="stExpander"] details { border-radius: 0; border: var(--rule-bar) solid var(--color-ink); }
+
+/* 표(st.dataframe, st.data_editor)는 캔버스로 그려져 안쪽 선은 못 바꾼다. 바깥만 직각으로. */
+[data-testid="stDataFrame"], [data-testid="stDataFrameResizable"] { border-radius: 0; }
+
+/* ---------- 배점 지도: 기준 이름과 배점을 한 줄에, 그 아래 막대 ---------- */
+.stHtml ol.rubric-map { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-md); font-family: var(--font-body); color: var(--color-ink); }
+.rubric-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2xs) var(--space-sm); align-items: baseline; }
+.rubric-name { overflow-wrap: break-word; min-width: 0; line-height: 1.35; }
+.rubric-points { grid-column: 2; grid-row: 1; font-family: var(--font-display); font-weight: var(--weight-display); font-variant-numeric: tabular-nums; }
+.rubric-bar { grid-column: 1 / -1; display: block; height: 1rem; background: var(--color-paper-3); border: var(--rule-bar) solid var(--color-ink); overflow: hidden; }
+/* 막대 길이는 app.py가 style 속성으로 정한다(가장 큰 배점 = 100%). 같은 종류는 색을 쓰지 않아 잉크로 칠한다. */
+.rubric-bar > span { display: block; height: 100%; background: var(--color-ink-2); }
+/* 노랑: 가장 배점 큰 기준 하나에만. 화면에서 노랑은 이 뜻 하나다. */
+.is-top .rubric-name { font-weight: 800; }
+.is-top .rubric-bar > span { background: var(--color-accent-3); }
+
+/* ---------- 날짜별 장부: 시간표처럼, 날짜를 크게 ---------- */
+.stHtml ol.ledger { list-style: none; margin: var(--space-lg) 0 var(--space-xl); padding: 0; border-top: var(--rule-box) solid var(--color-ink); border-bottom: var(--rule-box) solid var(--color-ink); font-family: var(--font-body); color: var(--color-ink); }
+.ledger-day {
+  display: grid; grid-template-columns: 11rem minmax(0, 1fr) 13rem; gap: 0;
+  border-bottom: var(--rule-hair) solid var(--color-rule); align-items: stretch;
+}
+.ledger-day:last-child { border-bottom: none; }
+.ledger-day > * { padding: var(--space-md) var(--space-lg); min-width: 0; }
+.ledger-day > * + * { border-left: var(--rule-hair) solid var(--color-rule); }
+.ledger-date { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: var(--weight-display); font-variant-numeric: tabular-nums; line-height: 1.1; padding-left: 0; }
+.ledger .ledger-tasks { list-style: none; margin: 0; }
+.ledger .ledger-tasks li { margin: 0 0 var(--space-xs); padding: 0; line-height: 1.45; }
+.ledger-min { font-weight: 700; font-variant-numeric: tabular-nums; }
 .ledger-source { display: block; font-size: var(--text-sm); color: var(--color-muted); }
 .ledger-load { font-size: var(--text-sm); color: var(--color-ink-2); font-variant-numeric: tabular-nums; }
-.ledger-figure { display: block; }
+.ledger-figure { display: block; font-family: var(--font-display); font-weight: var(--weight-display); font-size: var(--text-lg); color: var(--color-ink); }
 /* 막대 길이는 app.py가 style 속성으로 정한다. 움직이지 않으므로 애니메이션 규칙도 없다. */
-.ledger-bar { display: block; height: 6px; margin: var(--space-2xs) 0; background: var(--color-paper-2); border-radius: 3px; overflow: hidden; }
-.ledger-bar > span { display: block; height: 100%; background: var(--color-accent-mid); border-radius: 3px; }
-.is-tight .ledger-bar > span { background: var(--color-error); }
-.ledger-flag { display: block; color: var(--color-error); font-weight: 600; }
+.ledger-bar { display: block; height: 0.625rem; margin: var(--space-xs) 0; background: var(--color-paper-3); border: var(--rule-hair) solid var(--color-ink); overflow: hidden; }
+.ledger-bar > span { display: block; height: 100%; background: var(--color-ink-2); }
+/* 빨강: 빠듯한 날. 원색은 글자색으로 쓰지 않으므로 '빠듯해요'도 빨간 칸에 밝은 글자로 넣는다. */
+.is-tight .ledger-bar > span { background: var(--color-accent-2-deep); }
+.ledger-flag { display: inline-block; margin-top: var(--space-2xs); padding: var(--space-3xs) var(--space-xs); background: var(--color-accent-2-deep); color: var(--color-accent-ink); font-weight: 700; }
 
+/* ---------- 캘린더 띠: 화면 끝의 잉크색 띠 하나. 버튼은 뒤집어서 퍼티색으로 ---------- */
+.st-key-calendar_band { background: var(--color-ink); color: var(--color-paper); padding: var(--space-xl); margin-top: var(--space-lg); }
+.st-key-calendar_band p, .st-key-calendar_band strong { color: var(--color-paper); }
+.st-key-calendar_band [data-testid="stCaptionContainer"], .st-key-calendar_band [data-testid="stCaptionContainer"] p { color: var(--color-paper-2); }
+.st-key-calendar_band [data-testid^="stBaseButton"], .st-key-calendar_band [data-testid^="stBaseLinkButton"] { border-color: var(--color-paper); color: var(--color-paper); background: transparent; }
+.st-key-calendar_band [data-testid^="stBaseButton"] p, .st-key-calendar_band [data-testid^="stBaseLinkButton"] p { color: inherit; }
+.st-key-calendar_band [data-testid^="stBaseButton"]:hover, .st-key-calendar_band [data-testid^="stBaseLinkButton"]:hover { background: var(--color-ink-2); color: var(--color-paper); border-color: var(--color-paper); }
+.st-key-calendar_band [data-testid="stBaseButton-primary"] { background: var(--color-paper); color: var(--color-ink); }
+.st-key-calendar_band [data-testid="stBaseButton-primary"]:hover { background: var(--color-paper-3); color: var(--color-ink); }
+.st-key-calendar_band :focus-visible { outline-color: var(--color-accent-3); }
+
+/* ---------- 중간 폭(노트북 + 사이드바): 두 칸은 아직 나란한데 칸이 좁다. 단계 이름과 큰 숫자를 한 단계 줄인다 ----------
+   미디어 쿼리의 rem은 브라우저 기본 16px 기준이다(앱의 18px이 아님). 64rem = 1024px */
+@media (max-width: 64rem) {
+  .step-name { font-size: var(--text-md); word-break: keep-all; }
+  [data-testid="stMetricValue"] { font-size: var(--text-3xl); }
+  .head-number { font-size: var(--text-3xl); }
+}
+/* ---------- 좁은 화면: Streamlit이 두 칸을 위아래로 쌓는다(640px 아래). 칸 사이 선도 세로에서 가로로 ---------- */
+@media (max-width: 48rem) {
+  [data-testid="stMainBlockContainer"] { padding: var(--space-xl) var(--space-md) var(--space-2xl); }
+  .stHtml ol.steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .step-name { font-size: var(--text-md); word-break: keep-all; }
+  .step:nth-child(3) { border-left: none; }
+  .step:nth-child(n+3) { border-top: var(--rule-box) solid var(--color-ink); }
+  .handout-head { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .head-name { grid-column: 1 / -1; }
+  .head-cell:nth-child(2) { border-left: none; }
+  .head-cell:nth-child(n+2) { border-top: var(--rule-box) solid var(--color-ink); }
+}
 @media (max-width: 40rem) {
-  .ledger-day { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); }
+  .st-key-sheet_upload > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] + [data-testid="stColumn"],
+  .st-key-sheet_confirm > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] + [data-testid="stColumn"],
+  [class*="st-key-handout_body_"] > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] + [data-testid="stColumn"] {
+    border-left: none; border-top: var(--rule-box) solid var(--color-ink);
+  }
+  .st-key-sheet_week [data-testid="stColumn"] + [data-testid="stColumn"] { border-left: none; border-top: var(--rule-hair) solid var(--color-rule); }
+  .ledger-day { grid-template-columns: minmax(0, 1fr); }
+  .ledger-day > * + * { border-left: none; padding-top: 0; }
+  .ledger-date { padding-left: var(--space-lg); }
 }
 
 @media (prefers-reduced-motion: reduce) {

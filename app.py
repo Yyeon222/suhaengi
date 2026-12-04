@@ -36,7 +36,8 @@ from core.tasks import TaskFormError, build_tasks, task_warnings, tasks_to_rows,
 from core.user_store import SupabaseUserStore, UserStoreError
 
 # 이모지 대신 Material 아이콘을 쓴다. 운영체제마다 이모지 모양이 달라 화면 인상이 흔들리기 때문. (docs/DESIGN.md)
-st.set_page_config(page_title="수행이", page_icon=":material/edit_note:")
+# layout="wide": 기본(가운데 736px)은 넓은 화면에서 양옆이 비고 표가 좁아진다. 넓게 열되 최대 폭은 styles/app.css가 제한한다.
+st.set_page_config(page_title="수행이", page_icon=":material/edit_note:", layout="wide")
 
 # 화면 스타일은 styles/ 폴더의 CSS 두 개에 있다. 색·글꼴 값은 tokens.css에만, 규칙은 app.css에만 둔다.
 # 파일을 읽어 <style>로 넣는 이유: Streamlit은 로컬 CSS 파일을 직접 연결하는 기능이 없기 때문.
@@ -196,6 +197,13 @@ def run_user_action(action, success_message: str) -> None:
 
 
 def show_login() -> None:
+    # 넓은 화면에서 입력칸이 끝까지 늘어나면 읽기 어렵다. 제목과 같은 왼쪽 선에 맞춰 좁은 칸 하나에만 둔다.
+    col_form, _ = st.columns([3, 2])
+    with col_form:
+        show_login_tabs()
+
+
+def show_login_tabs() -> None:
     tab_login, tab_signup = st.tabs(["로그인", "회원가입"])
     with tab_login:
         with st.form("login_form"):
@@ -250,41 +258,91 @@ def show_account_sidebar(user) -> None:
 
 
 def show_handout_heading(h) -> None:
-    """수행평가 머리. 이름은 왼쪽, 남은 일수와 총점은 오른쪽에 큰 숫자로 둔다. 숫자가 먼저 눈에 들어오게."""
+    """수행평가 머리. 이름, 남은 일수, 총점을 잉크 선으로 나눈 칸에 나란히 둔다. 숫자는 제목만큼 크게."""
     days_left = (parse_due_date(h.due_date) - today).days
-    col_title, col_days, col_points = st.columns([3, 1, 1], vertical_alignment="bottom")
-    with col_title:
-        st.markdown(f"#### {h.title}")
-        st.caption(h.subject)
-    col_days.metric("마감까지", f"{days_left}일")
+    st.html(handout_head_html(h, days_left))
+
+
+def handout_head_html(h, days_left: int) -> str:
+    """수행평가 머리 칸. 모양은 styles/app.css의 .handout-head 규칙.
+
+    과목과 이름은 AI가 안내문에서 읽은 글(학생이 고칠 수는 있음)이라 html.escape로 넣는다. (구조 규칙 6번)
+    """
+    cells = [
+        f"<div class='head-cell head-name'><span class='head-label'>{html.escape(h.subject)}</span>"
+        f"<span class='head-title'>{html.escape(h.title)}</span></div>",
+        f"<div class='head-cell'><span class='head-label'>마감까지</span><span class='head-number'>{days_left}일</span></div>",
+    ]
     if h.total_points is not None:
-        col_points.metric("총점", f"{h.total_points:g}점")
+        cells.append(
+            f"<div class='head-cell'><span class='head-label'>총점</span>"
+            f"<span class='head-number'>{h.total_points:g}점</span></div>"
+        )
+    return f"<div class='handout-head'>{''.join(cells)}</div>"
+
+
+STEP_NAMES = ["안내문 올리기", "읽은 내용 확인", "할 일 나누기", "날짜별 계획"]
+
+
+def progress_strip_html(has_draft: bool, has_handouts: bool, has_tasks: bool) -> str:
+    """맨 위 단계 줄: 네 단계 중 지금 할 단계만 파랗게 칠하고, 앞 단계에는 '끝'을 붙인다.
+
+    순서: 확인할 결과가 있으면 그것부터(새 안내문을 확인하는 중), 다음은 계획, 할 일, 처음.
+    단계 이름은 아래 단계 제목과 같은 글이다. 화면에 없는 내용을 새로 만들지 않는다.
+    """
+    if has_draft:
+        current = 1
+    elif has_tasks:
+        current = 3
+    elif has_handouts:
+        current = 2
+    else:
+        current = 0
+    cells = []
+    for n, name in enumerate(STEP_NAMES):
+        if n < current:
+            cells.append(f"<li class='step is-done'><span class='step-name'>{name}</span><span class='step-state'>끝</span></li>")
+        elif n == current:
+            cells.append(
+                f"<li class='step is-current' aria-current='step'><span class='step-name'>{name}</span>"
+                f"<span class='step-state'>지금</span></li>"
+            )
+        else:
+            cells.append(f"<li class='step'><span class='step-name'>{name}</span></li>")
+    return f"<ol class='steps' aria-label='진행 단계'>{''.join(cells)}</ol>"
 
 
 def show_rubric_map(h) -> None:
     """배점 지도: 채점 기준을 배점 크기 막대로 보여준다. 화면에서 유일하게 강하게 강조하는 곳이다.
 
     학생이 채점 기준표에 형광펜을 긋는 모습을 옮겼다. 가장 배점 큰 기준만 형광펜 노랑, 나머지는 옅은 남색.
-    색을 칸별로 다르게 칠하려고 값을 두 열로 나눈다: 한 열에는 1등 기준 배점만, 다른 열에는 나머지 배점만 넣고 쌓으면
-    막대마다 한 열만 값이 있어서 결국 막대 하나에 색 하나가 된다.
+    예전에는 st.bar_chart였는데, 차트 위에서 마우스 휠을 굴리면 페이지가 내려가지 않고 차트가 확대됐다.
+    그래서 날짜별 장부처럼 HTML 막대로 바꿨다. 색은 styles/app.css가 정하므로 여기에는 색 값이 없다.
     """
     scored = sorted((item for item in h.rubric if item.points), key=lambda item: item.points, reverse=True)
     if not scored:
         return
     top = scored[0]
     st.markdown(f"가장 큰 건 **{top.criterion}**({top.points:g}점)이에요. 여기부터 챙기세요.")
-    chart = pd.DataFrame({
-        "채점 기준": [i.criterion for i in scored],
-        "가장 큰 배점": [i.points if n == 0 else 0 for n, i in enumerate(scored)],
-        "배점": [0 if n == 0 else i.points for n, i in enumerate(scored)],
-    })
-    st.bar_chart(
-        # 색은 styles/tokens.css의 --color-highlight, --color-accent-soft와 같은 값. 차트는 CSS 변수를 읽지 못해 여기 다시 쓴다.
-        chart, x="채점 기준", y=["가장 큰 배점", "배점"], color=["#FFE45C", "#9DB0E6"],
-        horizontal=True, sort=False, stack=True, x_label="", y_label="점",
-        # 막대 수에 맞춰 높이를 정한다. 기본 높이로 두면 기준이 2개여도 막대가 뚱뚱해진다.
-        height=48 * len(scored) + 70,
-    )
+    st.html(rubric_map_html(scored))
+
+
+def rubric_map_html(scored) -> str:
+    """배점이 큰 순서로 정렬된 채점 기준을 막대 목록으로 만든다. 가장 큰 배점을 막대 100%로 둔다.
+
+    기준 이름은 AI가 안내문에서 읽은 글이라 믿을 수 없어서 html.escape로 넣는다. (구조 규칙 6번)
+    """
+    top_points = scored[0].points
+    rows = []
+    for n, item in enumerate(scored):
+        width = round(item.points / top_points * 100)
+        rows.append(
+            f"<li class='rubric-row{' is-top' if n == 0 else ''}'>"
+            f"<span class='rubric-name'>{html.escape(item.criterion)}</span>"
+            f"<span class='rubric-bar'><span style='width:{width}%'></span></span>"
+            f"<span class='rubric-points'>{item.points:g}점</span></li>"
+        )
+    return f"<ol class='rubric-map' aria-label='배점 지도'>{''.join(rows)}</ol>"
 
 
 def day_ledger_html(by_day, loads, weekday_minutes: list[int]) -> str:
@@ -382,6 +440,10 @@ show_account_sidebar(st.session_state["user"])
 # 남은 일수 계산과 4단계 배치가 같은 '오늘'을 쓰도록 한 번만 구한다.
 today = datetime.now(KST).date()
 
+st.html(progress_strip_html(
+    st.session_state["draft"] is not None, bool(st.session_state["handouts"]), bool(st.session_state["task_lists"])
+))
+
 if st.session_state["flash"]:
     st.success(st.session_state["flash"])
     st.session_state["flash"] = None
@@ -394,42 +456,49 @@ if st.session_state["flash_warning"]:
 st.subheader("안내문 올리기")
 remaining = remaining_analyses(st.session_state["analysis_count"])
 
-uploaded = st.file_uploader(
-    "수행평가 안내문 PDF", type=["pdf"], key=f"handout_pdf_{st.session_state['uploader_id']}"
-)
-# 개인정보 안내는 화면 맨 위 파란 상자 대신, 실제로 파일을 고르는 자리 바로 아래에 둔다. 읽어야 할 순간에 보이게.
-st.caption(
-    ":material/shield_person: 이름·학번 등 개인정보는 지우고 올려주세요. "
-    "무료 AI 서비스를 사용하므로 입력 내용이 서비스 개선에 쓰일 수 있습니다."
-)
-st.caption(f"이번 접속에서 남은 분석 {remaining}번 (최대 {MAX_ANALYSES_PER_SESSION}번)")
-upload_error = check_upload_size(uploaded.size) if uploaded else None
-# 크기가 괜찮을 때만 내용을 확인한다. (진짜 PDF인지 = 맨 앞 바이트 검사)
-if uploaded and upload_error is None:
-    upload_error = check_pdf_signature(uploaded.getvalue())
-if upload_error:
-    st.error(upload_error)
+# 넓은 화면에서는 왼쪽에 파일 칸과 버튼, 오른쪽에 남은 횟수를 큰 숫자로 둔다. ("숫자가 주인공" 원칙)
+# key를 준 container는 HTML에 'st-key-<key>' 이름표가 붙는다. styles/app.css가 이 이름표로 칸에 선을 긋는다.
+with st.container(key="sheet_upload"):
+    col_upload, col_quota = st.columns([2, 1], gap=None)
+    col_quota.metric("이번 접속에서 남은 분석", f"{remaining}번")
+    col_quota.caption(f"최대 {MAX_ANALYSES_PER_SESSION}번까지 분석할 수 있어요.")
 
-# 확인 전에는 버튼을 잠근다. PDF가 AI로 넘어가는 길은 '분석하기' 하나뿐이라 여기만 막으면 된다.
-privacy_ok = uploaded is not None and st.session_state["privacy_confirmed_file_id"] == uploaded.file_id
-if uploaded and upload_error is None and not privacy_ok:
-    confirm_privacy_dialog(uploaded.file_id)
-
-can_analyze = uploaded is not None and upload_error is None and remaining > 0 and privacy_ok
-if remaining == 0:
-    st.warning("이번 세션의 분석 횟수를 모두 사용했습니다.")
-
-if st.button("분석하기", type="primary", disabled=not can_analyze):
-    with st.spinner("안내문을 읽는 중입니다... (최대 1분 정도 걸릴 수 있어요)"):
-        handout = run_ai_call(
-            lambda: extract_handout(uploaded.getvalue()),
-            "AI 분석에 실패했습니다. 잠시 후 다시 시도하거나 다른 PDF로 해보세요.",
-            "분석 실패",
+    with col_upload:
+        uploaded = st.file_uploader(
+            "수행평가 안내문 PDF", type=["pdf"], key=f"handout_pdf_{st.session_state['uploader_id']}"
         )
-    if handout is not None:
-        st.session_state["draft"] = handout
-        st.session_state["draft_id"] += 1
-    st.rerun()  # 남은 횟수 표시를 바로 갱신
+        # 개인정보 안내는 화면 맨 위 파란 상자 대신, 실제로 파일을 고르는 자리 바로 아래에 둔다. 읽어야 할 순간에 보이게.
+        st.caption(
+            ":material/shield_person: 이름·학번 등 개인정보는 지우고 올려주세요. "
+            "무료 AI 서비스를 사용하므로 입력 내용이 서비스 개선에 쓰일 수 있습니다."
+        )
+        upload_error = check_upload_size(uploaded.size) if uploaded else None
+        # 크기가 괜찮을 때만 내용을 확인한다. (진짜 PDF인지 = 맨 앞 바이트 검사)
+        if uploaded and upload_error is None:
+            upload_error = check_pdf_signature(uploaded.getvalue())
+        if upload_error:
+            st.error(upload_error)
+
+        # 확인 전에는 버튼을 잠근다. PDF가 AI로 넘어가는 길은 '분석하기' 하나뿐이라 여기만 막으면 된다.
+        privacy_ok = uploaded is not None and st.session_state["privacy_confirmed_file_id"] == uploaded.file_id
+        if uploaded and upload_error is None and not privacy_ok:
+            confirm_privacy_dialog(uploaded.file_id)
+
+        can_analyze = uploaded is not None and upload_error is None and remaining > 0 and privacy_ok
+        if remaining == 0:
+            st.warning("이번 세션의 분석 횟수를 모두 사용했습니다.")
+
+        if st.button("분석하기", type="primary", disabled=not can_analyze):
+            with st.spinner("안내문을 읽는 중입니다... (최대 1분 정도 걸릴 수 있어요)"):
+                handout = run_ai_call(
+                    lambda: extract_handout(uploaded.getvalue()),
+                    "AI 분석에 실패했습니다. 잠시 후 다시 시도하거나 다른 PDF로 해보세요.",
+                    "분석 실패",
+                )
+            if handout is not None:
+                st.session_state["draft"] = handout
+                st.session_state["draft_id"] += 1
+            st.rerun()  # 남은 횟수 표시를 바로 갱신
 
 # rerun 뒤에 보여주므로 메시지가 사라지지 않는다. 한 번 보여주면 비워서 다음 실행에는 안 뜬다.
 if st.session_state["flash_error"]:
@@ -449,30 +518,33 @@ if draft is not None:
 
     # st.form: 칸을 고칠 때마다 화면이 다시 실행되지 않고, 확정을 누를 때 한 번에 값이 넘어온다.
     with st.form(f"confirm_form_{k}"):
-        col1, col2 = st.columns(2)
-        subject = col1.text_input(label_for("subject", uncertain), value=draft.subject, key=f"subject_{k}")
-        title = col2.text_input(label_for("title", uncertain), value=draft.title, key=f"title_{k}")
-
-        due_date = st.date_input(
-            label_for("due_date", uncertain),
-            value=parse_due_date(draft.due_date),
-            format="YYYY-MM-DD",
-            key=f"due_{k}",
-        )
-        st.caption(f"근거 문구: {draft.due_date_evidence or '(안내문에서 찾지 못함)'}")
-
-        col3, col4, col5 = st.columns(3)
-        # min/max를 걸지 않는다: AI가 범위 밖 값을 주면 Streamlit이 화면 자체를 오류로 멈추기 때문.
-        # 범위 검사는 확정할 때 build_handout이 하고, 사용자에게 고칠 곳을 알려준다.
-        total_points = col3.number_input(
-            label_for("total_points", uncertain), value=draft.total_points, key=f"total_{k}"
-        )
-        weight_percent = col4.number_input(
-            label_for("weight_percent", uncertain), value=draft.weight_percent, key=f"weight_{k}"
-        )
-        submission_format = col5.text_input(
-            label_for("submission_format", uncertain), value=draft.submission_format or "", key=f"format_{k}"
-        )
+        # 왼쪽은 '무슨 과제인가'(과목, 이름, 제출 형식), 오른쪽은 '언제, 몇 점인가'(마감일, 배점).
+        # 꼭 확인해야 하는 날짜와 배점을 한쪽에 모아, 원문과 비교할 곳이 한눈에 보이게 했다.
+        sheet = st.container(key="sheet_confirm")
+        col_what, col_when = sheet.columns(2, gap=None)
+        with col_what:
+            subject = st.text_input(label_for("subject", uncertain), value=draft.subject, key=f"subject_{k}")
+            title = st.text_input(label_for("title", uncertain), value=draft.title, key=f"title_{k}")
+            submission_format = st.text_input(
+                label_for("submission_format", uncertain), value=draft.submission_format or "", key=f"format_{k}"
+            )
+        with col_when:
+            due_date = st.date_input(
+                label_for("due_date", uncertain),
+                value=parse_due_date(draft.due_date),
+                format="YYYY-MM-DD",
+                key=f"due_{k}",
+            )
+            st.caption(f"근거 문구: {draft.due_date_evidence or '(안내문에서 찾지 못함)'}")
+            col_total, col_weight = st.columns(2)
+            # min/max를 걸지 않는다: AI가 범위 밖 값을 주면 Streamlit이 화면 자체를 오류로 멈추기 때문.
+            # 범위 검사는 확정할 때 build_handout이 하고, 사용자에게 고칠 곳을 알려준다.
+            total_points = col_total.number_input(
+                label_for("total_points", uncertain), value=draft.total_points, key=f"total_{k}"
+            )
+            weight_percent = col_weight.number_input(
+                label_for("weight_percent", uncertain), value=draft.weight_percent, key=f"weight_{k}"
+            )
 
         st.markdown(f"**{label_for('rubric', uncertain)}** (행 추가·삭제 가능)")
         rubric_df = pd.DataFrame(rubric_to_rows(draft), columns=["criterion", "points", "description"])
@@ -527,77 +599,81 @@ if st.session_state["handouts"]:
         # 똑같은 테두리 카드를 늘어놓지 않고, 수행평가 사이에만 선을 긋는다.
         if i > 0:
             st.divider()
-        with st.container():
+        with st.container(key=f"handout_{i}"):
             show_handout_heading(h)
-            show_rubric_map(h)
+            # 넓은 화면에서는 배점 지도(왼쪽)와 작업 표(오른쪽)를 나란히 둔다. 어느 기준에 어떤 일을 하는지 같이 보이게.
+            col_map, col_tasks = st.container(key=f"handout_body_{i}").columns([2, 3], gap=None)
+            with col_map:
+                show_rubric_map(h)
+            with col_tasks:
+                confirmed_tasks = st.session_state["task_lists"].get(i)
+                draft_tasks = st.session_state["task_drafts"].get(i)
 
-            confirmed_tasks = st.session_state["task_lists"].get(i)
-            draft_tasks = st.session_state["task_drafts"].get(i)
-
-            if confirmed_tasks is not None:
-                st.dataframe(
-                    pd.DataFrame(tasks_to_rows(confirmed_tasks)),
-                    column_config={
-                        "title": "할 일",
-                        "rubric_criterion": "채점 기준",
-                        "est_minutes": st.column_config.NumberColumn("예상 시간(분)"),
-                    },
-                    hide_index=True,
-                )
-                st.caption(f"작업 {len(confirmed_tasks)}개, 총 {total_minutes(confirmed_tasks)}분")
-
-            elif draft_tasks is not None:
-                for warning in task_warnings(h, draft_tasks):
-                    st.warning(warning)
-                k = st.session_state["task_draft_id"]
-                # 표 고치기와 확정 버튼을 form으로 묶어, 칸을 고칠 때마다 화면이 다시 실행되지 않게 한다.
-                with st.form(f"tasks_form_{i}_{k}"):
-                    edited_tasks = st.data_editor(
-                        pd.DataFrame(tasks_to_rows(draft_tasks), columns=["title", "rubric_criterion", "est_minutes"]),
-                        num_rows="dynamic",
+                if confirmed_tasks is not None:
+                    st.dataframe(
+                        pd.DataFrame(tasks_to_rows(confirmed_tasks)),
                         column_config={
-                            "title": st.column_config.TextColumn("할 일", width="large"),
-                            # 목록에서 고르게 해서 없는 채점 기준에 연결되는 실수를 줄인다.
-                            "rubric_criterion": st.column_config.SelectboxColumn(
-                                "채점 기준", options=[item.criterion for item in h.rubric]
-                            ),
-                            # 범위(min/max)는 걸지 않는다: 확인·수정 폼과 같은 이유로, 검사는 build_tasks가 한다.
-                            "est_minutes": st.column_config.NumberColumn("예상 시간(분)", step=1),
+                            "title": "할 일",
+                            "rubric_criterion": "채점 기준",
+                            "est_minutes": st.column_config.NumberColumn("예상 시간(분)"),
                         },
                         hide_index=True,
-                        key=f"tasks_editor_{i}_{k}",
                     )
-                    tasks_submitted = st.form_submit_button("작업 확정", type="primary")
-                if tasks_submitted:
-                    try:
-                        tasks = build_tasks(h, edited_tasks.to_dict("records"))
-                    except TaskFormError as e:
-                        st.error("확정할 수 없습니다. 아래 항목을 고쳐주세요.")
-                        for message in e.messages:
-                            st.write(f"- {message}")
-                    else:
-                        st.session_state["task_lists"][i] = tasks
-                        st.session_state["task_drafts"].pop(i, None)
-                        st.session_state["flash"] = f"'{h.title}'의 준비 작업 {len(tasks)}개를 확정했습니다."
-                        warnings = task_warnings(h, tasks)
-                        st.session_state["flash_warning"] = "\n\n".join(warnings) if warnings else None
-                        st.rerun()
+                    st.caption(f"작업 {len(confirmed_tasks)}개, 총 {total_minutes(confirmed_tasks)}분")
 
-            else:
-                if not h.rubric:
-                    st.caption("채점 기준이 없어 작업을 나눌 수 없습니다.")
-                # 분해도 AI를 한 번 부르므로, 무료 한도를 지키기 위해 분석 횟수를 함께 쓴다.
-                elif st.button("준비 작업 만들기", key=f"decompose_{i}", disabled=remaining == 0):
-                    with st.spinner("채점 기준을 작업으로 나누는 중입니다..."):
-                        task_list = run_ai_call(
-                            lambda: decompose_handout(h),
-                            "준비 작업을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.",
-                            "분해 실패",
+                elif draft_tasks is not None:
+                    for warning in task_warnings(h, draft_tasks):
+                        st.warning(warning)
+                    k = st.session_state["task_draft_id"]
+                    # 표 고치기와 확정 버튼을 form으로 묶어, 칸을 고칠 때마다 화면이 다시 실행되지 않게 한다.
+                    with st.form(f"tasks_form_{i}_{k}"):
+                        edited_tasks = st.data_editor(
+                            pd.DataFrame(tasks_to_rows(draft_tasks), columns=["title", "rubric_criterion", "est_minutes"]),
+                            num_rows="dynamic",
+                            column_config={
+                                # width="large"를 빼서 오른쪽 칸 안에 세 열이 다 보이게 했다. (두 칸 배치에서 '예상 시간' 열이 잘렸다)
+                                "title": st.column_config.TextColumn("할 일"),
+                                # 목록에서 고르게 해서 없는 채점 기준에 연결되는 실수를 줄인다.
+                                "rubric_criterion": st.column_config.SelectboxColumn(
+                                    "채점 기준", options=[item.criterion for item in h.rubric]
+                                ),
+                                # 범위(min/max)는 걸지 않는다: 확인·수정 폼과 같은 이유로, 검사는 build_tasks가 한다.
+                                "est_minutes": st.column_config.NumberColumn("예상 시간(분)", step=1),
+                            },
+                            hide_index=True,
+                            key=f"tasks_editor_{i}_{k}",
                         )
-                    if task_list is not None:
-                        st.session_state["task_drafts"][i] = task_list.tasks
-                        st.session_state["task_draft_id"] += 1
-                    st.rerun()
+                        tasks_submitted = st.form_submit_button("작업 확정", type="primary")
+                    if tasks_submitted:
+                        try:
+                            tasks = build_tasks(h, edited_tasks.to_dict("records"))
+                        except TaskFormError as e:
+                            st.error("확정할 수 없습니다. 아래 항목을 고쳐주세요.")
+                            for message in e.messages:
+                                st.write(f"- {message}")
+                        else:
+                            st.session_state["task_lists"][i] = tasks
+                            st.session_state["task_drafts"].pop(i, None)
+                            st.session_state["flash"] = f"'{h.title}'의 준비 작업 {len(tasks)}개를 확정했습니다."
+                            warnings = task_warnings(h, tasks)
+                            st.session_state["flash_warning"] = "\n\n".join(warnings) if warnings else None
+                            st.rerun()
+
+                else:
+                    if not h.rubric:
+                        st.caption("채점 기준이 없어 작업을 나눌 수 없습니다.")
+                    # 분해도 AI를 한 번 부르므로, 무료 한도를 지키기 위해 분석 횟수를 함께 쓴다.
+                    elif st.button("준비 작업 만들기", key=f"decompose_{i}", disabled=remaining == 0):
+                        with st.spinner("채점 기준을 작업으로 나누는 중입니다..."):
+                            task_list = run_ai_call(
+                                lambda: decompose_handout(h),
+                                "준비 작업을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.",
+                                "분해 실패",
+                            )
+                        if task_list is not None:
+                            st.session_state["task_drafts"][i] = task_list.tasks
+                            st.session_state["task_draft_id"] += 1
+                        st.rerun()
 
 # ---------------- 4. 일정 배치 ----------------
 task_lists = st.session_state["task_lists"]
@@ -607,7 +683,8 @@ if task_lists:
     st.caption("프로필의 공부 시간으로 채웠어요. 여기서 바꾸면 이번 계획에만 쓰이고, 계속 쓰려면 왼쪽 '프로필 수정'에서 저장하세요.")
 
     # 위젯 key로 session_state에 남아서, 다른 버튼을 눌러 화면이 다시 그려져도 값이 유지된다.
-    weekday_minutes = weekday_inputs("weekday_minutes", st.session_state["user"].weekday_minutes)
+    with st.container(key="sheet_week"):
+        weekday_minutes = weekday_inputs("weekday_minutes", st.session_state["user"].weekday_minutes)
 
     # 스케줄러는 AI를 부르지 않고 빠르므로 버튼 없이 화면이 그려질 때마다 다시 계산한다.
     assignments = [(st.session_state["handouts"][i], tasks) for i, tasks in sorted(task_lists.items())]
@@ -631,18 +708,20 @@ if task_lists:
         st.html(day_ledger_html(by_day, loads, weekday_minutes))
 
     if by_day:
-        st.markdown("**캘린더에 넣기**")
-        events = plan_events(schedule, [h for h, _ in assignments])
-        show_calendar_export(events)
-        # 구글 연결은 등록된 테스트 사용자만 쓸 수 있어서, 누구나 쓸 수 있는 파일도 함께 둔다. 서버에 저장하지 않는다.
-        ics = schedule_to_ics(schedule, [h for h, _ in assignments], datetime.now(timezone.utc))
-        st.download_button(
-            "캘린더 파일(.ics) 받기",
-            data=ics.encode("utf-8"),
-            file_name="suhaengi_plan.ics",
-            mime="text/calendar",
-        )
-        note = "구글 캘린더는 PC 웹의 설정 → 가져오기에서 이 파일을 올리면 됩니다. 알림은 넣지 않았어요."
-        if schedule.unscheduled:
-            note += " 배치하지 못한 작업은 날짜가 없어서 파일에 들어가지 않습니다."
-        st.caption(note)
+        # 마지막 할 일(캘린더로 옮기기)은 잉크색 띠 하나에 모은다. 화면의 끝이 어디인지 보이게.
+        with st.container(key="calendar_band"):
+            st.markdown("**캘린더에 넣기**")
+            events = plan_events(schedule, [h for h, _ in assignments])
+            show_calendar_export(events)
+            # 구글 연결은 등록된 테스트 사용자만 쓸 수 있어서, 누구나 쓸 수 있는 파일도 함께 둔다. 서버에 저장하지 않는다.
+            ics = schedule_to_ics(schedule, [h for h, _ in assignments], datetime.now(timezone.utc))
+            st.download_button(
+                "캘린더 파일(.ics) 받기",
+                data=ics.encode("utf-8"),
+                file_name="suhaengi_plan.ics",
+                mime="text/calendar",
+            )
+            note = "구글 캘린더는 PC 웹의 설정 → 가져오기에서 이 파일을 올리면 됩니다. 알림은 넣지 않았어요."
+            if schedule.unscheduled:
+                note += " 배치하지 못한 작업은 날짜가 없어서 파일에 들어가지 않습니다."
+            st.caption(note)

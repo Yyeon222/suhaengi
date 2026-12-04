@@ -1,4 +1,4 @@
-# 수행이 화면 테마. 컨셉과 이유는 docs/DESIGN.md에 있다.
+# 수행이 화면 테마. 2026-12-04 Werkstatt(공방 시간표) 테마로 바꿨다. 값의 출처는 styles/tokens.css.
 # 색·글꼴의 기본값은 여기서 정하고, Streamlit 설정으로 못 하는 배치는 styles/app.css가 맡는다. (2026-12-01 사용자 결정으로 CSS 허용)
 
 [client]
@@ -8,34 +8,40 @@ toolbarMode = "minimal"
 [theme]
 base = "light"
 
-# 볼펜 남색 한 계열을 진하기 3단계로 나눠 위계를 만든다. (진함: 제목·버튼 / 중간: 막대 / 옅음: 바탕)
-primaryColor = "#1F3A8A"
-blueColor = "#4A6FD1"
-blueBackgroundColor = "#DCE4FA"
-secondaryBackgroundColor = "#EEF2FC"
-backgroundColor = "#FFFFFF"
-textColor = "#1A1F2E"
-linkColor = "#1F3A8A"
-
-# 형광펜 노랑은 강조 한 곳(가장 배점 큰 채점 기준)에만 쓴다.
-yellowBackgroundColor = "#FFE45C"
-yellowTextColor = "#1A1F2E"
-
-# 빨간 펜은 "꼭 봐야 할 곳"(배치 실패, 확정 오류)에만 나오도록 경고 색으로 둔다.
-redColor = "#C0392B"
-redTextColor = "#C0392B"
-
-# 글꼴은 2종, 역할 하나씩. 한글 웹 글꼴이 늦게 오면 뒤의 기본 글꼴이 먼저 보인다.
-# 처음엔 숫자용 고정폭 글꼴까지 3종이었지만, 작은 숫자 상자에 고정폭 글꼴을 쓰는 건 AI가 만든 화면의 흔한 버릇이라 뺐다.
-# 제목: 명조 계열이라 '코치의 한마디' 같은 무게를 준다.
-headingFont = "Hahmlet:https://fonts.googleapis.com/css2?family=Hahmlet:wght@500;700&display=swap, serif"
-# 본문: 화면에서 오래 읽어도 편한 고딕.
-font = "IBM Plex Sans KR:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&display=swap, sans-serif"
-# 제목 크기는 1.2배씩 커지는 고정 비율. styles/tokens.css의 --text-* 값과 같다.
-# 순서: h1(앱 이름), h2, h3(단계 제목), h4(수행평가 이름)
-headingFontSizes = ["2.074rem", "1.728rem", "1.44rem", "1.2rem"]
-# 함렛은 굵게 쓰면 작은 크기에서 명조 느낌이 사라져 고딕처럼 보인다. 그래서 굵기를 500으로 둔다.
-headingFontWeights = [500, 500, 500, 500]
-
-baseRadius = "0.5rem"
+# Werkstatt: 퍼티색 종이 위에 거의 검은 잉크, 칸을 가르는 잉크 선, 원색 세 개(노랑, 빨강, 파랑)는 역할 하나씩.
+# 값은 styles/tokens.css와 같다. Streamlit 설정은 oklch 색을 못 읽어서 같은 색을 16진수로 적었다.
+# 주요 버튼은 원색이 아니라 잉크로 칠한다. 원색은 '무엇인지'를 표시하는 데만 쓰기 때문이다.
+primaryColor = "#14110E"
+backgroundColor = "#D2C9B9"
+# 입력칸 바탕: 종이보다 한 단계 밝은 '우물' 색. 칸 안이 비어 있다는 게 보이게.
+secondaryBackgroundColor = "#E2DCCF"
+textColor = "#14110E"
+linkColor = "#1949C5"
+borderColor = "#14110E"
 showWidgetBorder = true
+
+# 파랑: 지금 단계와 키보드 포커스
+blueColor = "#1949C5"
+# 노랑: 가장 배점이 큰 채점 기준 하나
+yellowColor = "#F4C929"
+yellowBackgroundColor = "#F4C929"
+yellowTextColor = "#14110E"
+# 빨강: 배치 실패, 하루 부담 80% 이상인 날, 확정 오류
+redColor = "#B71C07"
+redTextColor = "#B71C07"
+
+# 글꼴: 제목과 큰 숫자는 Jost 700. Jost에는 한글이 없어서 한글 글자는 다음 순서의 Gothic A1 800으로 그린다.
+# Streamlit은 주소 하나에 글꼴 하나만 받는다. 그래서 Gothic A1(800 포함)은 아래 본문 주소에서 불러오고, 여기서는 이름만 쓴다.
+# 본문은 Gothic A1 하나로 통일했다(글꼴 2종, 역할 하나씩).
+headingFont = "Jost:https://fonts.googleapis.com/css2?family=Jost:wght@700&display=swap, Gothic A1, sans-serif"
+font = "Gothic A1:https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;600;800&display=swap, sans-serif"
+# 글자 기준 크기(rem의 1). 기본 16px은 넓은 화면에서 작게 보여서 18px로 키웠다.
+# 모든 크기를 rem으로 쓰므로 이 값 하나로 본문, 이름표, 입력칸, 제목이 함께 커진다.
+baseFontSize = 18
+# 제목 크기는 1.2배씩 커지는 고정 비율. styles/tokens.css의 --text-* 값과 같다.
+# 순서: h1(앱 이름), h2, h3(단계 제목), h4
+headingFontSizes = ["2.986rem", "2.074rem", "2.074rem", "1.44rem"]
+headingFontWeights = [800, 800, 800, 800]
+
+# Werkstatt는 모서리가 모두 직각이다. 입력칸, 버튼, 상자 어디에도 둥근 모서리를 두지 않는다.
+baseRadius = "none"
